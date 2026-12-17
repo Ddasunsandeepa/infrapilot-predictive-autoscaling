@@ -1,0 +1,42 @@
+replicas: 1
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 472
+  runAsGroup: 472
+  fsGroup: 472
+  seccompProfile: {type: RuntimeDefault}
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities: {drop: [ALL]}
+initChownData:
+  enabled: false
+service:
+  type: ClusterIP
+persistence:
+  enabled: false
+resources:
+  requests: {cpu: 50m, memory: 100Mi}
+  limits: {cpu: 250m, memory: 250Mi}
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus-server.infrapilot.svc.cluster.local
+        isDefault: true
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: infrapilot
+        orgId: 1
+        folder: InfraPilot
+        type: file
+        disableDeletion: true
+        options:
+          path: /var/lib/grafana/dashboards/infrapilot
+dashboardsConfigMaps:
+  infrapilot: infrapilot-dashboards

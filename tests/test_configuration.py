@@ -1,0 +1,179 @@
+"""Static regression checks; these do not claim a successful Kubernetes rollout."""
+from pathlib import Path
+import re
+import unittest
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def documents(relative):
+    path = ROOT / relative
+    with path.open(encoding="utf-8") as handle:
+        return [item for item in yaml.safe_load_all(handle) if item is not None]
+
+
+def quantity(value):
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)(m|Ki|Mi|Gi)?", str(value))
+    if not match:
+        raise ValueError(f"Unsupported resource quantity {value!r}")
+    return float(match[1]) * {None: 1, "m": .001, "Ki": 1024,
+                             "Mi": 1024 ** 2, "Gi": 1024 ** 3}[match[2]]
+
+
+class ConfigurationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.apps = []
+        for path in sorted((ROOT / "kubernetes/applications").glob("*.yaml")):
+            cls.apps.extend(documents(path.relative_to(ROOT)))
+
+    def test_application_yaml_and_namespace_boundary(self):
+        self.assertTrue(self.apps, "No application manifests found")
+        identities = set()
+        for obj in self.apps:
+            identity = (obj["kind"], obj["metadata"]["name"])
+            with self.subTest(resource=identity):
+                self.assertNotIn(identity, identities, "Duplicate object in application manifests")
+                identities.add(identity)
+                self.assertEqual(obj["metadata"].get("namespace"), "infrapilot",
+                                 "Application resource escapes intended namespace")
+                self.assertIn(obj["kind"], {"Deployment", "Service"},
+                              "Autoscalers/RBAC must be deployed through separate reviewed paths")
+
+    def test_pods_are_nonroot_and_do_not_mount_api_credentials(self):
+        for obj in self.apps:
+            if obj["kind"] != "Deployment":
+                continue
+            with self.subTest(deployment=obj["metadata"]["name"]):
+                pod = obj["spec"]["template"]["spec"]
+                self.assertIs(pod.get("automountServiceAccountToken"), False,
+                              "Read-only services must not receive Kubernetes API tokens")
+                security = pod.get("securityContext", {})
+                self.assertIs(security.get("runAsNonRoot"), True)
+                self.assertGreater(security.get("runAsUser", 0), 0)
+                self.assertEqual(security.get("seccompProfile", {}).get("type"), "RuntimeDefault")
+                self.assertFalse(pod.get("hostNetwork", False))
+                self.assertFalse(pod.get("hostPID", False))
+                self.assertFalse(pod.get("hostIPC", False))
+                for volume in pod.get("volumes", []):
+                    self.assertNotIn("hostPath", volume, "Application must not mount host filesystem")
+
+    def test_containers_are_bounded_and_hardened(self):
+        for obj in self.apps:
+            if obj["kind"] != "Deployment":
+                continue
+            for container in obj["spec"]["template"]["spec"]["containers"]:
+                with self.subTest(container=container["name"]):
+                    security = container.get("securityContext", {})
+                    self.assertIs(security.get("allowPrivilegeEscalation"), False)
+                    self.assertIs(security.get("readOnlyRootFilesystem"), True)
+                    self.assertFalse(security.get("privileged", False))
+                    self.assertIn("ALL", security.get("capabilities", {}).get("drop", []))
+                    self.assertFalse(security.get("capabilities", {}).get("add", []))
+                    image = container["image"]
+                    self.assertTrue("@sha256:" in image or ":" in image.rsplit("/", 1)[-1],
+                                    "Pin container image version")
+                    self.assertFalse(image.endswith(":latest"), "Mutable latest images are not reproducible")
+                    for resource in ("cpu", "memory"):
+                        request = quantity(container["resources"]["requests"][resource])
+                        limit = quantity(container["resources"]["limits"][resource])
+                        self.assertGreater(request, 0)
+                        self.assertGreaterEqual(limit, request)
+                    port_names = {item.get("name") for item in container.get("ports", [])}
+                    for probe in ("readinessProbe", "livenessProbe"):
+                        config = container[probe]
+                        self.assertTrue(config["httpGet"]["path"].startswith("/"))
+                        port = config["httpGet"]["port"]
+                        self.assertTrue(isinstance(port, int) or port in port_names,
+                                        f"{probe} refers to unknown container port")
+
+    def test_services_resolve_to_deployments_without_public_exposure(self):
+        deployments = [obj for obj in self.apps if obj["kind"] == "Deployment"]
+        for service in (obj for obj in self.apps if obj["kind"] == "Service"):
+            with self.subTest(service=service["metadata"]["name"]):
+                self.assertEqual(service["spec"].get("type", "ClusterIP"), "ClusterIP")
+                self.assertFalse(service["spec"].get("externalIPs"))
+                selector = service["spec"]["selector"]
+                matches = [item for item in deployments if all(
+                    item["spec"]["template"]["metadata"]["labels"].get(k) == v
+                    for k, v in selector.items())]
+                self.assertEqual(len(matches), 1, "Service selector must resolve to exactly one Deployment")
+                ports = [p for c in matches[0]["spec"]["template"]["spec"]["containers"]
+                         for p in c.get("ports", [])]
+                for port in service["spec"]["ports"]:
+                    self.assertTrue(any(port["targetPort"] in (p.get("name"), p["containerPort"])
+                                        for p in ports), "Service targetPort is not exposed by container")
+
+    def test_autoscaling_modes_have_one_owner_and_consistent_bounds(self):
+        for mode, expected_kind in [("cpu", "HorizontalPodAutoscaler"),
+                                    ("reactive", "ScaledObject"), ("hybrid", "ScaledObject")]:
+            with self.subTest(mode=mode):
+                items = documents(f"kubernetes/scaling/{mode}.yaml")
+                self.assertEqual(len(items), 1, "Each mode must contain exactly one scaling controller")
+                obj = items[0]
+                self.assertEqual(obj["kind"], expected_kind)
+                self.assertEqual(obj["metadata"]["namespace"], "infrapilot")
+                spec = obj["spec"]
+                self.assertEqual(spec["scaleTargetRef"]["name"], "demo-app")
+                if mode == "cpu":
+                    minimum, maximum = spec["minReplicas"], spec["maxReplicas"]
+                    behavior = spec["behavior"]
+                else:
+                    minimum, maximum = spec["minReplicaCount"], spec["maxReplicaCount"]
+                    behavior = spec["advanced"]["horizontalPodAutoscalerConfig"]["behavior"]
+                    self.assertGreaterEqual(spec["fallback"]["replicas"], minimum)
+                    self.assertLessEqual(spec["fallback"]["replicas"], maximum)
+                    self.assertGreater(spec["fallback"]["failureThreshold"], 0)
+                self.assertEqual((minimum, maximum), (1, 6), "Comparison bounds must remain equivalent")
+                self.assertGreaterEqual(behavior["scaleDown"]["stabilizationWindowSeconds"], 60)
+                self.assertTrue(behavior["scaleUp"]["policies"], "Bound scale-up rate explicitly")
+
+    def test_keda_query_contract_keeps_actual_failure_distinct_from_optional_forecast(self):
+        reactive = documents("kubernetes/scaling/reactive.yaml")[0]["spec"]["triggers"]
+        hybrid = documents("kubernetes/scaling/hybrid.yaml")[0]["spec"]["triggers"]
+        self.assertEqual(len(reactive), 1)
+        self.assertEqual(len(hybrid), 2)
+        actual = next(item for item in hybrid if item["name"] == "actual")
+        forecast = next(item for item in hybrid if item["name"] == "forecast")
+        self.assertEqual(actual, reactive[0], "Hybrid must retain the independent reactive trigger")
+        for item in hybrid:
+            self.assertEqual(item["type"], "prometheus")
+            self.assertEqual(item["metricType"], "AverageValue")
+            self.assertGreater(float(item["metadata"]["threshold"]), 0)
+            self.assertEqual(item["metadata"]["ignoreNullValues"], "false")
+        actual_query = actual["metadata"]["query"]
+        self.assertIn("infrapilot_load_offered_rps", actual_query)
+        self.assertIn("timestamp(infrapilot_load_offered_rps)", actual_query)
+        self.assertIn('up{job="infrapilot-load"}', actual_query)
+        self.assertNotRegex(actual_query, r"or\s+(?:vector\(0\)|0)",
+                            "Missing actual demand must not silently become zero")
+        forecast_query = forecast["metadata"]["query"]
+        for required in ("infrapilot_forecast_valid", "infrapilot_forecast_generated_timestamp_seconds",
+                         'up{job="infrapilot-forecast"}', "< 45", "or vector(0)"):
+            self.assertIn(required, forecast_query, "Optional forecast must have explicit freshness/failure rules")
+
+    def test_local_cluster_and_namespace_are_restricted(self):
+        cluster = documents("kubernetes/kind/cluster.yaml")[0]
+        self.assertEqual(cluster["name"], "infrapilot")
+        self.assertEqual(cluster["networking"]["apiServerAddress"], "127.0.0.1")
+        self.assertEqual(len(cluster["nodes"]), 1)
+        self.assertRegex(cluster["nodes"][0]["image"], r"@sha256:[a-f0-9]{64}$")
+        namespace = documents("kubernetes/namespaces/namespace.yaml")[0]
+        self.assertEqual(namespace["metadata"]["name"], "infrapilot")
+        self.assertEqual(namespace["metadata"]["labels"]["pod-security.kubernetes.io/enforce"], "restricted")
+
+    def test_administrative_services_remain_internal(self):
+        grafana = documents("helm/grafana/values.yaml")[0]
+        prometheus = documents("helm/prometheus/values.yaml")[0]
+        self.assertEqual(grafana["service"]["type"], "ClusterIP")
+        self.assertEqual(prometheus["server"]["service"]["type"], "ClusterIP")
+        self.assertNotIn("adminPassword", grafana, "Do not check in Grafana passwords")
+        self.assertFalse(grafana.get("ingress", {}).get("enabled", False))
+        self.assertFalse(prometheus["server"].get("ingress", {}).get("enabled", False))
+
+
+if __name__ == "__main__":
+    unittest.main()

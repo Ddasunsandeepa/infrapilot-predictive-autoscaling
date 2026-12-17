@@ -1,0 +1,6 @@
+# kind uses self-signed kubelet certificates. Never reuse insecure TLS in Azure.
+args:
+  - --kubelet-insecure-tls
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {cpu: 200m, memory: 128Mi}

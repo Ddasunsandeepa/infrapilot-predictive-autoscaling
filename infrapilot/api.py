@@ -5,8 +5,12 @@ import os
 import time
 import httpx
 from fastapi import FastAPI, Query
+from .forecast_proxy import router
+from .policy import recommend
+from dataclasses import asdict
 
 app = FastAPI(title='InfraPilot platform API', version='0.1.0')
+app.include_router(router)
 PROM = os.getenv('PROMETHEUS_URL', 'http://prometheus-server:80').rstrip('/')
 QUERIES = {
     'actual_rps': 'max(infrapilot_load_offered_rps) and on() (max(up{job="infrapilot-load"}) == 1) and on() (time() - max(timestamp(infrapilot_load_offered_rps)) < 30)',
@@ -50,6 +54,17 @@ async def overview():
     result['generated_at'] = time.time()
     result['platform_health'] = 'degraded' if any(v['error'] for v in values) else 'available'
     result['scaling_mode'] = os.getenv('SCALING_MODE', 'unknown')
+    actual = result['actual_rps']['value']
+    forecast = result['forecast_rps']['value']
+    if actual is not None:
+        decision = recommend(actual, forecast, per_pod=10, maximum=6)
+        result['recommendation'] = {**asdict(decision), 'per_pod_rps': 10,
+            'explanation': f'Actual demand {actual:.1f} RPS; '+
+                ('forecast unavailable; using reactive demand. ' if forecast is None else f'valid forecast {forecast:.1f} RPS. ')+
+                f'At experimental capacity 10 RPS/pod, recommend {decision.replicas} replicas within 1..6. '+
+                'This calculation is separate from observed HPA decisions.'}
+    else:
+        result['recommendation'] = None
     return result
 
 

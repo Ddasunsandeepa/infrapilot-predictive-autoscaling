@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: platform-api
+  namespace: infrapilot
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: platform-api}
+  template:
+    metadata:
+      labels: {app: platform-api}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: platform-api
+        image: infrapilot/api:0.1.0
+        imagePullPolicy: IfNotPresent
+        ports:
+          - name: http
+            containerPort: 8000
+        env:
+          - name: PROMETHEUS_URL
+            value: http://prometheus-server.infrapilot.svc.cluster.local
+          - name: FORECAST_URL
+            value: http://forecast-service:8000
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        resources:
+          requests: {cpu: 100m, memory: 96Mi}
+          limits: {cpu: 500m, memory: 256Mi}
+        readinessProbe:
+          httpGet: {path: /ready, port: http}
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        livenessProbe:
+          httpGet: {path: /health, port: http}
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: platform-api
+  namespace: infrapilot
+spec:
+  type: ClusterIP
+  selector: {app: platform-api}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

@@ -1,0 +1,70 @@
+alertmanager:
+  enabled: false
+prometheus-pushgateway:
+  enabled: false
+prometheus-node-exporter:
+  enabled: false
+kube-state-metrics:
+  enabled: true
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile: {type: RuntimeDefault}
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    capabilities: {drop: [ALL]}
+  resources:
+    requests: {cpu: 20m, memory: 40Mi}
+    limits: {cpu: 100m, memory: 100Mi}
+server:
+  image:
+    repository: prom/prometheus
+    tag: v3.4.1
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    fsGroup: 65534
+    seccompProfile: {type: RuntimeDefault}
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    capabilities: {drop: [ALL]}
+  retention: 6h
+  persistentVolume:
+    enabled: false
+  resources:
+    requests: {cpu: 100m, memory: 200Mi}
+    limits: {cpu: 500m, memory: 600Mi}
+  service:
+    type: ClusterIP
+  global:
+    scrape_interval: 5s
+    scrape_timeout: 4s
+    evaluation_interval: 5s
+configmapReload:
+  prometheus:
+    enabled: false
+    containerSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 65534
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL]}
+      seccompProfile: {type: RuntimeDefault}
+extraScrapeConfigs: |
+  - job_name: infrapilot-demo
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [infrapilot]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app]
+        regex: demo-app
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_container_port_number]
+        regex: '8000'
+        action: keep
+  - job_name: infrapilot-forecast
+    static_configs:
+      - targets: ['forecast-service.infrapilot.svc.cluster.local:8000']
+  - job_name: infrapilot-load
+    static_configs:
+      - targets: ['loadgen.infrapilot.svc.cluster.local:8000']
