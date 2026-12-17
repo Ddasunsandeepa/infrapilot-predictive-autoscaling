@@ -1,0 +1,13 @@
+.git
+.venv
+.tools
+day26
+day27
+day28
+keda
+frontend/node_modules
+results
+artifacts
+**/__pycache__
+**/.terraform
+**/*.tfstate*
