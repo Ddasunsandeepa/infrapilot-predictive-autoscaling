@@ -1,0 +1,91 @@
+# Forecasting lifecycle
+
+Train a genuine Random Forest and compare it with persistence, a six-sample
+moving average and (where history permits) seasonal naive forecasting:
+
+```powershell
+python -m infrapilot.forecasting.model --output results/model.joblib
+```
+
+Default data is explicitly synthetic recurring traffic, seed 42. The default
+30-second horizon (three ten-second samples) supports short laptop demonstrations;
+it is not the proposed five-minute production horizon. Set `--horizon-steps 30`
+with ten-second sampling to evaluate five minutes consistently. CSV input is
+supported through `--input-csv`, with a `demand_rps` column, equally spaced rows,
+oldest first. Input must describe offered demand rather than completed throughput.
+
+Features are six historical demand observations and their mean, maximum,
+standard deviation and trend. Labels are demand at the direct forecast horizon.
+The chronological split uses 60% for training, 20% for model selection and a final
+20% for held-out evaluation. Origins whose labels cross either split boundary
+are purged. It does not randomly
+shuffle time-series records. Metrics include MAE, RMSE, bias and the fractions of
+underprediction and overprediction. The model with the lowest holdout MAE is
+selected using validation MAE, while final test metrics are reported separately;
+Random Forest is genuinely trained even if a simpler baseline wins.
+Feature importance describes predictive association, not causality.
+
+Artifacts include a trusted-local joblib bundle, a CSV snapshot of the training
+series, and JSON metadata containing
+configuration, feature names, provenance, evaluation, timestamps and version.
+Joblib can execute code during loading: never load downloaded or untrusted models.
+Generated artifacts belong in ignored `results/`, not source control.
+
+The forecast API loads `MODEL_PATH` once at startup, queries Prometheus every
+15 seconds, and exposes `infrapilot_forecast_demand_rps`, generation timestamp,
+horizon, validity, errors and duration. The default demand query is
+`max(infrapilot_load_offered_rps)` with a 30-second scrape timestamp freshness
+guard, independently exported by the load generator.
+It validates a single equally spaced finite nonnegative series with recent data.
+Missing history or invalid predictions increment errors without refreshing the
+old generation timestamp. A prediction expires after 45 seconds. Readiness
+requires a loaded model and a fresh forecast; liveness does not depend on metrics.
+
+The container trains a reproducible synthetic model during image construction.
+This enables a self-contained demo; it does not demonstrate generalization to
+enterprise workloads. Fit on recorded local runs and compare on later independent
+runs before making claims about predictive scaling benefit.
+
+For a direct host process after training, explicitly select the trusted artifact
+and the local Prometheus port-forward:
+
+```powershell
+$env:MODEL_PATH = 'results/model.joblib'
+$env:PROMETHEUS_URL = 'http://127.0.0.1:9090'
+.\.venv\Scripts\python.exe -m uvicorn infrapilot.forecasting.service:app --host 127.0.0.1 --port 8001
+```
+
+The metadata proxy used by the platform API is read-only and permits only fixed
+forecast/model paths. Its dependency failures return 503; stale forecasts retain
+their original timestamps and validity flag rather than being relabeled fresh.
+
+## Executed synthetic evaluation
+
+The training command above was executed successfully on Python 3.12 in the project
+virtual environment on 2026-12-17. It trained 80 Random Forest trees on 856 origins,
+selected among models using 285 validation origins, and evaluated on 285 later
+test origins. The synthetic series contains 1,440 ten-second observations.
+
+| Model | Test MAE (RPS) | Test RMSE (RPS) | Test bias (RPS) |
+| --- | ---: | ---: | ---: |
+| Random Forest | 0.8590 | 1.6803 | 0.0351 |
+| Persistence | 2.2109 | 3.9581 | 0.0683 |
+| Moving average | 3.4256 | 4.7298 | 0.1330 |
+| Seasonal naive, period 60 samples | 0.6210 | 0.7588 | 0.0134 |
+
+Seasonal naive won validation MAE (0.5110 RPS versus Random Forest 0.7560), so the
+default artifact selects that baseline. This is a measured forecasting result on
+synthetic data, not a Kubernetes autoscaling or latency improvement measurement.
+The selected seasonal model needs 58 history samples for a three-step horizon,
+roughly ten minutes of live telemetry after a new Prometheus deployment. Forecast
+readiness deliberately remains false until sufficient real history is available.
+Use the metadata JSON for full precision, model version and split boundaries.
+
+Verification: `.venv\Scripts\python.exe -m unittest discover -s tests -p
+test_forecasting.py -v` completed with nine passing tests. They cover trained
+inference, chronological boundary purging, invalid values, missing history,
+freshness, real loopback HTTP parsing, API responses and metrics, successful
+refresh, and failure preserving the prior prediction timestamp.
+
+Implementation interfaces were checked against the official
+[scikit-learn 1.6 RandomForestRegressor API](https://scikit-learn.org/1.6/modules/generated/sklearn.ensemble.RandomForestRegressor.html).
