@@ -1,0 +1,24 @@
+name: Helm values validation
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Lint pinned upstream charts with project values
+        run: |
+          mkdir -p .helm-validation
+          docker run --rm -v "$PWD:/work" -w /work --entrypoint /bin/sh alpine/helm:3.17.3 -c '
+            set -eu
+            helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+            helm repo add grafana https://grafana.github.io/helm-charts
+            helm repo add kedacore https://kedacore.github.io/charts
+            helm pull prometheus-community/prometheus --version 27.20.0 --untar --untardir .helm-validation
+            helm pull grafana/grafana --version 9.2.10 --untar --untardir .helm-validation
+            helm pull kedacore/keda --version 2.18.1 --untar --untardir .helm-validation
+            helm lint .helm-validation/prometheus -f helm/prometheus/values.yaml
+            helm lint .helm-validation/grafana -f helm/grafana/values.yaml
+            helm lint .helm-validation/keda -f helm/keda/values.yaml
+          '

@@ -1,0 +1,20 @@
+name: Terraform validation and security
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        root: [bootstrap, environments/dev, environments/staging]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: '1.11.4'
+      - run: terraform fmt -check -recursive infrastructure/terraform
+      - run: terraform -chdir=infrastructure/terraform/${{ matrix.root }} init -backend=false
+      - run: terraform -chdir=infrastructure/terraform/${{ matrix.root }} validate
+      - name: Checkov configuration scan
+        run: docker run --rm -v "$PWD:/work:ro" bridgecrew/checkov:3.2.382 -d /work/infrastructure/terraform --framework terraform --compact

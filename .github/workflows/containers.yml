@@ -1,0 +1,27 @@
+name: Container build and scan
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [demo-app, forecast-service, platform-api, loadgen, frontend]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Resolve build file
+        id: path
+        shell: bash
+        run: |
+          if [ '${{ matrix.component }}' = frontend ]; then
+            echo 'dockerfile=frontend/Dockerfile' >> "$GITHUB_OUTPUT"
+          else
+            echo 'dockerfile=services/${{ matrix.component }}/Dockerfile' >> "$GITHUB_OUTPUT"
+          fi
+      - run: docker build -f '${{ steps.path.outputs.dockerfile }}' -t 'infrapilot/${{ matrix.component }}:ci' .
+      - name: Scan built image
+        run: |
+          docker save 'infrapilot/${{ matrix.component }}:ci' -o image.tar
+          docker run --rm -v "$PWD:/work:ro" aquasec/trivy:0.59.1 image --input /work/image.tar --severity HIGH,CRITICAL --exit-code 1 --no-progress

@@ -1,0 +1,7 @@
+﻿subscription_id = "YOUR_SUBSCRIPTION_UUID"
+tenant_id = "YOUR_TENANT_UUID"
+admin_group_ids = ["YOUR_ENTRA_ADMIN_GROUP_UUID"]
+kubernetes_version = "SET_EXPLICIT_SUPPORTED_AKS_VERSION"
+location = "eastus"
+node_count = 1
+enable_monitoring = false

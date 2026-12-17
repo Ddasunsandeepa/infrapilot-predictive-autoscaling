@@ -1,0 +1,14 @@
+name: Kubernetes manifest validation
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  manifests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Schema validation including strict resource fields
+        run: |
+          docker run --rm -v "$PWD:/work:ro" ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -ignore-missing-schemas /work/kubernetes
+      - name: Report skipped CRD schemas
+        run: echo 'KEDA CRD schema validation requires the selected KEDA schema; kubeconform missing schemas are not deployment verification.'
