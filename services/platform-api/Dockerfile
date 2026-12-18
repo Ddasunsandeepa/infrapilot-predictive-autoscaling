@@ -1,7 +1,9 @@
-FROM python:3.12.8-slim
+FROM python:3.12.16-slim-trixie
 WORKDIR /app
+RUN apt-get update && apt-get install --only-upgrade --no-install-recommends -y libc6 libc-bin libssl3t64 openssl openssl-provider-legacy libzstd1 login.defs passwd && rm -rf /var/lib/apt/lists/*
 COPY requirements-runtime.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements-lock.txt /app/constraints.txt
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 COPY infrapilot /app/infrapilot
 USER 10001:10001
 EXPOSE 8000

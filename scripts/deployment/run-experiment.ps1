@@ -16,7 +16,9 @@ function Invoke-LocalService {
     if ($null -ne $Body) {
         $requestFile = Join-Path $outputPath 'request.json'
         $Body | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $requestFile -Encoding UTF8
-        $response = & kubectl --context $LocalContext create --raw $uri -f $requestFile
+        $encodedBody = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 10)))
+        $requestCode = "import base64,urllib.request; data=base64.b64decode('$encodedBody'); print(urllib.request.urlopen(urllib.request.Request('http://${Service}:8000$Endpoint',data=data,headers={'Content-Type':'application/json'}),timeout=10).read().decode())"
+        $response = & kubectl --context $LocalContext -n infrapilot exec deployment/loadgen -- python -c $requestCode
     } else {
         $response = & kubectl --context $LocalContext get --raw $uri
     }
@@ -37,7 +39,8 @@ function Get-PrometheusScalar {
     if ($LASTEXITCODE -ne 0) { throw 'Prometheus query failed during experiment' }
     $data = $response | ConvertFrom-Json
     if ($data.status -eq 'success' -and @($data.data.result).Count -eq 1) {
-        return [double]$data.data.result[0].value[1]
+        $value = [double]$data.data.result[0].value[1]
+        if (-not [double]::IsNaN($value) -and -not [double]::IsInfinity($value)) { return $value }
     }
     return $null
 }

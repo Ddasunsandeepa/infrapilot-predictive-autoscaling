@@ -27,6 +27,11 @@ try {
     Invoke-Checked helm @('upgrade', '--install', 'keda', 'kedacore/keda', '--version', '2.18.1', '--kube-context', $LocalContext, '-n', 'keda', '--create-namespace', '-f', 'helm/keda/values.yaml', '--wait', '--timeout', '5m')
     Invoke-Checked helm @('upgrade', '--install', 'metrics-server', 'metrics-server/metrics-server', '--version', '3.12.2', '--kube-context', $LocalContext, '-n', 'kube-system', '-f', 'helm/metrics-server/values.yaml', '--wait', '--timeout', '5m')
     Invoke-Checked kubectl @('--context', $LocalContext, 'apply', '-f', 'kubernetes/applications/')
+    if (-not $SkipBuild) {
+        foreach ($deployment in @('demo-app','forecast-service','platform-api','frontend','loadgen')) {
+            Invoke-Checked kubectl @('--context', $LocalContext, '-n', 'infrapilot', 'rollout', 'restart', "deployment/$deployment")
+        }
+    }
     & "$PSScriptRoot/set-scaling-mode.ps1" -Mode $Mode
     & "$RepoRoot/scripts/verification/verify-platform.ps1"
     Write-Host 'Use scripts/deployment/start-demo.ps1 to print local access commands.'
