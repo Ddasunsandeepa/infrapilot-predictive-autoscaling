@@ -1,0 +1,40 @@
+{
+  "environment": "local Kubernetes, patched Python3.12.16 FastAPI0.166.0 Starlette1.10.0",
+  "date": "2026-12-18",
+  "raw_directory": "results\\failures-20261218T042230Z",
+  "forecast_outage": {
+    "actual_peak_rps": 40.0,
+    "available_replicas": [
+      1.0,
+      1.0,
+      3.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0
+    ],
+    "forecast_missing": true
+  },
+  "actual_exporter_outage": {
+    "extended_duration_seconds": 70,
+    "fallback_verified": true,
+    "observed_failing_metric_counts": [
+      0,
+      1,
+      2,
+      3,
+      3,
+      4,
+      5
+    ],
+    "hpa_observed_replicas_change": "2 to3",
+    "initial_short_outage_fallback_observed": false
+  },
+  "restoration": "All application deployments restored and Ready; final patched rollout and live metric verification passed on 2026-12-18",
+  "not_tested": [
+    "Prometheus outage",
+    "unschedulable pods",
+    "maximum replica saturation"
+  ]
+}

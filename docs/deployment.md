@@ -18,7 +18,7 @@ ten minutes of history; startup waits up to twelve minutes for forecast readines
 Use `-SkipBuild` only when the required tagged images have already been built.
 
 All Kubernetes commands explicitly address `kind-infrapilot`. Mutation scripts
-also verify the expected single node name. The scripts do not deploy to Azure.
+also verify a loopback API server and the expected single node name. The scripts do not deploy to Azure.
 Keep every port-forward listener on 127.0.0.1. Grafana generates its own local
 admin password; `start-demo.ps1` prints the retrieval command without embedding
 a password in source control.
@@ -60,10 +60,11 @@ Dashboard panels alone do not establish predictive scaling improvements.
 Prometheus retains six hours on ephemeral storage. Application pods are scraped
 individually, avoiding Service load balancing that could hide replica metrics.
 The local installation uses the official Docker Hub `prom/prometheus:v3.4.1`
-image because the kind runtime could not validate this host's intercepted Quay
-CDN certificate chain. TLS verification remains enabled. The optional Quay-based
+image because the kind runtime could not validate the Quay CDN certificate chain
+in this environment. TLS verification remains enabled. The optional Quay-based
 config reloader is disabled locally; restart the Prometheus Deployment after
 changing its configuration so it reads the new file.
+[Prometheus officially distributes Docker Hub images](https://prometheus.io/docs/prometheus/latest/installation/).
 Metrics Server's insecure kubelet TLS setting is local-only, justified by kind
 self-signed kubelet certificates. Do not reuse it for cloud clusters.
 

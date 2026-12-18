@@ -1,0 +1,117 @@
+{
+  "date": "2026-12-18",
+  "raw_directory": "results\\limits-connectivity-20261218T043221Z",
+  "max_replica_test": {
+    "configured_peak_rps": 100,
+    "duration_seconds": 60,
+    "max_hpa_desired": 6,
+    "capacity_limited_observed": true,
+    "note": "policy bound; not proof physical performance saturation"
+  },
+  "prometheus_connectivity": {
+    "method": "temporarily add unmatched Service selector, restore entire original selector in finally",
+    "observations": [
+      {
+        "snapshot": "prometheus-unreachable-0.json",
+        "fallback": "False",
+        "health": {
+          "s0-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          },
+          "s1-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          }
+        }
+      },
+      {
+        "snapshot": "prometheus-unreachable-1.json",
+        "fallback": "False",
+        "health": {
+          "s0-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          },
+          "s1-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          }
+        }
+      },
+      {
+        "snapshot": "prometheus-unreachable-2.json",
+        "fallback": "False",
+        "health": {
+          "s0-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          },
+          "s1-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          }
+        }
+      },
+      {
+        "snapshot": "prometheus-unreachable-3.json",
+        "fallback": "False",
+        "health": {
+          "s0-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          },
+          "s1-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          }
+        }
+      },
+      {
+        "snapshot": "prometheus-unreachable-4.json",
+        "fallback": "False",
+        "health": {
+          "s0-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          },
+          "s1-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          }
+        }
+      },
+      {
+        "snapshot": "prometheus-unreachable-5.json",
+        "fallback": "False",
+        "health": {
+          "s0-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          },
+          "s1-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          }
+        }
+      },
+      {
+        "snapshot": "prometheus-unreachable-6.json",
+        "fallback": "False",
+        "health": {
+          "s0-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          },
+          "s1-prometheus": {
+            "numberOfFailures": 0,
+            "status": "Happy"
+          }
+        }
+      }
+    ],
+    "restored": true,
+    "prometheus_pod_restarted": false
+  },
+  "forecast_final_readiness": "Verified Ready with forecast_valid=1 after natural warmup and final patched rollout"
+}

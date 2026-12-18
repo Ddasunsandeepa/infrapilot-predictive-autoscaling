@@ -64,9 +64,44 @@ separate: forecasting pods cannot guarantee available nodes or GPU hardware.
 8. **Extensions:** Airflow Celery worker queues, then GPU workload scheduling.
    Keep the existing incident-intelligence POC independent initially.
 
-## Current limits
+## Implemented component boundaries
+
+`infrapilot.demo` handles bounded workloads and completion/latency metrics.
+`infrapilot.loadgen` exports independent offered demand and executes seeded local
+synthetic scenarios. `infrapilot.forecasting.model` trains and compares a Random
+Forest with statistical baselines on purged chronological splits. Its service
+queries Prometheus and exports timestamped forecasts. `infrapilot.api` provides
+read-only measurements, unknown states, forecast metadata and policy explanations.
+
+```mermaid
+sequenceDiagram
+    participant L as Load generator
+    participant P as Prometheus
+    participant F as Forecast service
+    participant K as KEDA/HPA
+    participant D as Demo Deployment
+    L->>D: Bounded synthetic requests
+    P->>L: Scrape offered demand
+    F->>P: Read contiguous historical offered demand
+    F->>F: Infer with selected trusted local model
+    P->>F: Scrape demand, generation time and validity
+    K->>P: Query independent actual and fresh predicted demand
+    K->>D: Set bounded replica recommendation
+```
+
+Forecast failure retains the prior timestamp; expired forecasts become neutral
+only in the optional predictive trigger. Missing actual metrics remain errors.
+Prometheus outages cannot be hidden by a zero default because the HTTP query
+itself fails. KEDA fallback is configured separately from forecast neutrality.
+
+Only cluster-local service names and loopback load targets are supported by the
+load generator. The platform API mounts no Kubernetes token and makes no cluster
+mutations. Container security and CI scanning do not establish production readiness.
+
+## Initial inspection limits
 
 Python, Docker, kubectl and Git were found on PATH during initial inspection.
 Terraform, Helm and kind were not found. Docker daemon health, WSL configuration,
 Kubernetes availability, Azure access and budget have not been verified.
-No cloud deployment, live scaling benchmark or cost savings have been demonstrated.
+This describes the initial inspection. Consult `implementation-status.md` for
+subsequent runtime verification. No cloud deployment or cost savings are claimed.

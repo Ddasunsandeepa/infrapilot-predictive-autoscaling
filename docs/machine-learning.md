@@ -1,5 +1,27 @@
 # Forecasting lifecycle
 
+## Collect observed local measurements
+
+With the local Prometheus port-forward running, choose a contiguous period when
+the independent load exporter was being scraped. Unix timestamps are required:
+
+```powershell
+$end = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 15
+$start = $end - 3600
+.\.venv\Scripts\python.exe -m infrapilot.forecasting.collect --start $start --end $end --output results/observed.csv
+.\.venv\Scripts\python.exe -m infrapilot.forecasting.model --input-csv results/observed.csv --sample-seconds 10 --output results/observed-model.joblib
+```
+
+This read-only collector exports timestamp, offered demand, CPU cores, memory
+bytes, in-flight work, p95 latency and available replicas. Missing optional metrics
+are blank, never zero. Absent, irregular, negative or nonfinite demand aborts
+collection. Query ranges are limited to 24 hours and sampling to at least ten
+seconds. The actual-demand query checks exporter health and scrape freshness;
+no synthetic values are substituted. The training CLI currently uses demand only;
+optional columns are retained for analysis, not silently treated as model inputs.
+The timestamp-free generic training CSV interface assumes equally spaced rows;
+use the collector to validate the grid before training on observed data.
+
 Train a genuine Random Forest and compare it with persistence, a six-sample
 moving average and (where history permits) seasonal naive forecasting:
 

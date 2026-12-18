@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-18",
+  "scope": "HIGH and CRITICAL, Trivy 0.59.1, local built application images",
+  "images": {
+    "api": {
+      "counts": {
+        "HIGH": 49
+      },
+      "raw_file": "results\\security\\api-vulnerabilities.json"
+    },
+    "demo": {
+      "counts": {
+        "HIGH": 49
+      },
+      "raw_file": "results\\security\\demo-vulnerabilities.json"
+    },
+    "forecast": {
+      "counts": {
+        "HIGH": 49
+      },
+      "raw_file": "results\\security\\forecast-vulnerabilities.json"
+    },
+    "loadgen": {
+      "counts": {
+        "HIGH": 49
+      },
+      "raw_file": "results\\security\\loadgen-vulnerabilities.json"
+    },
+    "frontend": {
+      "counts": {
+        "HIGH": 9
+      },
+      "raw_file": "results\\security\\frontend-vulnerabilities.json"
+    }
+  },
+  "gate_passed": false
+}

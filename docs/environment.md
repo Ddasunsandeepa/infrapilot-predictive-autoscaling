@@ -18,6 +18,7 @@ The chosen repeatable compatibility set is:
 | Grafana chart | 9.2.10 | Verified published chart, Grafana 12.0.2 |
 | KEDA chart | 2.18.1 | Official published chart and matching app |
 | Metrics Server chart | 3.12.2 | Kubernetes metrics API; insecure kubelet TLS only for local kind |
+| Terraform CLI | 1.11.4 | Workspace-local binary used for actual fmt/init/validate checks |
 
 These are reproducibility pins, not claims that they are the newest releases or
 free of vulnerabilities. Scan/update before enterprise deployment. Upstream chart
@@ -41,7 +42,15 @@ Official sources:
 - [Prometheus 27.20.0 chart](https://github.com/prometheus-community/helm-charts/tree/prometheus-27.20.0/charts/prometheus)
 - [Grafana 9.2.10 chart](https://github.com/grafana/helm-charts/tree/grafana-9.2.10/charts/grafana)
 - [KEDA 2.18 deployment](https://keda.sh/docs/2.18/deploy/)
-- [Helm releases](https://github.com/helm/helm/releases/tag/v3.18.6)
+- [Helm releases](https://github.com/helm/helm/releases/tag/v3.17.3)
+
+Observed runtime on 2026-12-17: the intended node reports Kubernetes1.32.8 Ready;
+kind0.27.0 and Helm3.17.3 execute from `.tools`. Docker Engine29.8.0 exposes12 CPUs
+and16654135296 bytes memory. Metrics Server measured the running local node at
+304mCPU and1534Mi memory during the initial reactive smoke; these are point-in-time
+observations rather than fixed resource requirements. Existing unrelated Docker
+containers were preserved. The full startup script and its real-metric checks
+completed successfully after the documented Quay image-source correction.
 
 Actual environment verification and deployment outcomes belong in
 `docs/implementation-status.md`. The presence of a deployment manifest is not

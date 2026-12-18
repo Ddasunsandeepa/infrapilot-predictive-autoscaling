@@ -16,3 +16,56 @@ enterprise identity integration, TLS, disaster recovery, private artifact regist
 managed key policies, threat modelling, signed builds and admission policy.
 Browser access should remain local; nginx reverse proxies only the platform API.
 No cloud resources should be provisioned until budget and privileges are approved.
+
+## Executed scans and remediation
+
+The initial API image was scanned using Trivy 0.59.1 against its downloaded
+vulnerability database on 2026-12-17. The frozen Python 3.12.8 / Debian 12.9
+image and its dependencies produced 9 critical, 141 high, 276 medium, 180 low
+and 32 unknown package findings. These are package/advisory matches, not a
+count of demonstrated exploitable application paths. Raw JSON is retained in
+ignored `results/security/api-vulnerabilities-before.json`.
+
+Remediation replaces that base with the official pinned Python
+`3.12.16-slim-trixie` image and upgrades FastAPI to 0.166.0 / Starlette to 1.10.0.
+All 37 Python tests pass after this dependency update and the collection addition.
+Images were rebuilt, deployed and rescanned. Available Debian fixes upgraded
+glibc, OpenSSL, zstd and account configuration packages. The final Python images
+each have zero critical findings and 49 high package/advisory matches spanning
+13 advisory IDs, with no fixed package version advertised by this database.
+No high Python-package findings remain. Security gates intentionally fail while
+these high findings remain; they are not suppressed or treated as a clean scan.
+
+The frontend runtime was updated from Nginx 1.28.0 / Alpine 3.21 to
+Nginx 1.30.9 / Alpine 3.24. Its scan fell from three critical and 74 high findings
+to zero critical and nine high BusyBox package/advisory matches. Fixed BusyBox
+packages are advertised, but update attempts through both official HTTPS mirrors
+failed certificate validation inside the build container. TLS verification was
+not disabled. The failed update layer was removed so the documented image build
+remains functional. Configure the approved build CA trust and apply those updates
+before exposing this service beyond the local POC.
+
+The compact final results are in [security-summary.json](assets/security-summary.json).
+Raw per-image JSON remains in ignored `results/security/`. Package security
+updates use signed distribution repositories; build digests and scan artifacts
+record the resolved images, while OS package revisions may change on later builds.
+
+The frontend audit initially found a critical Vite development-server advisory.
+Vite was patched from 6.4.1 to 6.4.6. Host and container production builds pass;
+the subsequent npm audit reports zero findings for that dependency graph.
+
+A Trivy Terraform scan completed with these findings left visible:
+
+| Finding | Severity | Decision |
+| --- | --- | --- |
+| AVD-AZU-0010: trusted Microsoft services storage bypass disabled | High | Intentional default deny; enable only if an approved service requires bypass |
+| AVD-AZU-0040: AKS monitoring absent in dev/staging | Medium, two matches | Monitoring remains optional to control sandbox cost; enable for enterprise deployment |
+
+The IaC scanner reported unset deployment variables and skipped one incompatible
+AWS policy while scanning this Azure-only code. Thus its result is a bounded
+configuration review, not proof of complete security coverage. CI also defines
+Checkov checks; Checkov has not been executed locally. No findings are suppressed.
+
+Official version references: [Python image tags](https://hub.docker.com/_/python),
+[FastAPI releases](https://pypi.org/project/fastapi/), and
+[Starlette 1.10.0](https://pypi.org/project/starlette/1.10.0/).
