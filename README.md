@@ -63,7 +63,9 @@ with bounded work and resource limits. Never commit state, kubeconfig or secrets
 Pinned dependencies still require vulnerability review before enterprise use.
 This is an experimental POC; no production readiness or cost savings are claimed.
 
-The supplied `day26`, `day27`, `day28`, and `keda` folders remain local reference
-snapshots and are excluded from this repository. They are not required to run
-the new code. Preserve their licenses if code is later copied into this project.
+The supplied `day26`, `day27`, `day28`, and `keda` reference snapshots were
+relocated intact to `D:\reference-projects\InfraPilot\`, outside both project
+repositories. Their licenses and attribution are preserved; no runtime component
+requires them. The original directory names remain ignored to prevent accidental
+reintroduction. A per-file hash inventory verified the move.
 The new repository has no remote until a destination is chosen.

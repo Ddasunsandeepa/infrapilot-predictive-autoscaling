@@ -11,3 +11,14 @@ artifacts
 **/__pycache__
 **/.terraform
 **/*.tfstate*
+.cache
+.pytest_cache
+.env
+.env.*
+**/.env
+**/.env.*
+**/*.tfvars
+**/*.tfplan
+**/kubeconfig
+**/*.pem
+**/*.key
