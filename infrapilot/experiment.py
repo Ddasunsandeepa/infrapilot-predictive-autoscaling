@@ -19,7 +19,7 @@ def fetch(url, body=None):
 
 def summarize(result):
     rows = result['requests']
-    durations = sorted(row['latency_seconds'] for row in rows)
+    durations = sorted(row['latency_seconds'] for row in rows if row.get('latency_seconds') is not None)
     def percentile(p):
         return durations[min(len(durations)-1, int((len(durations)-1)*p))] if durations else None
     return {'kind': result['kind'], 'configuration': result['configuration'],
@@ -54,7 +54,7 @@ def main():
     (directory/'raw.json').write_text(json.dumps(result), encoding='utf-8')
     (directory/'summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
     with (directory/'requests.csv').open('w', newline='', encoding='utf-8') as stream:
-        writer = csv.DictWriter(stream, fieldnames=['timestamp', 'latency_seconds', 'outcome'])
+        writer = csv.DictWriter(stream, fieldnames=['timestamp', 'latency_seconds', 'outcome'], extrasaction='ignore')
         writer.writeheader()
         writer.writerows(result['requests'])
     print(json.dumps(summary, indent=2))

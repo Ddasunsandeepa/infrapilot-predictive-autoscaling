@@ -7,7 +7,7 @@ try {
     Invoke-Checked kubectl @('--context', $LocalContext, 'apply', '-f', 'kubernetes/namespaces/namespace.yaml')
     foreach ($service in @(@('demo-app','demo'),@('forecast-service','forecast'),@('platform-api','api'),@('frontend','frontend'),@('loadgen','loadgen'))) {
         $dockerfile = if ($service[0] -eq 'frontend') { 'frontend/Dockerfile' } else { "services/$($service[0])/Dockerfile" }
-        $image = "infrapilot/$($service[1]):0.1.0"
+        $image = Get-ProjectImage $service[1]
         if (-not $SkipBuild) { Invoke-Checked docker @('build', '-f', $dockerfile, '-t', $image, '.') }
         Invoke-Checked kind @('load', 'docker-image', $image, '--name', 'infrapilot')
     }
@@ -26,6 +26,8 @@ try {
     Invoke-Checked helm @('upgrade', '--install', 'grafana', 'grafana/grafana', '--version', '9.2.10', '--kube-context', $LocalContext, '-n', 'infrapilot', '-f', 'helm/grafana/values.yaml', '--wait', '--timeout', '5m')
     Invoke-Checked helm @('upgrade', '--install', 'keda', 'kedacore/keda', '--version', '2.18.1', '--kube-context', $LocalContext, '-n', 'keda', '--create-namespace', '-f', 'helm/keda/values.yaml', '--wait', '--timeout', '5m')
     Invoke-Checked helm @('upgrade', '--install', 'metrics-server', 'metrics-server/metrics-server', '--version', '3.12.2', '--kube-context', $LocalContext, '-n', 'kube-system', '-f', 'helm/metrics-server/values.yaml', '--wait', '--timeout', '5m')
+    Invoke-Checked kubectl @('--context', $LocalContext, 'apply', '-f', 'kubernetes/security/observer-rbac.yaml')
+    & "$PSScriptRoot/publish-reports.ps1"
     Invoke-Checked kubectl @('--context', $LocalContext, 'apply', '-f', 'kubernetes/applications/')
     if (-not $SkipBuild) {
         foreach ($deployment in @('demo-app','forecast-service','platform-api','frontend','loadgen')) {

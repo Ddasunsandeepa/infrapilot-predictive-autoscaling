@@ -51,6 +51,13 @@ class ConfigurationTests(unittest.TestCase):
                 pod = obj["spec"]["template"]["spec"]
                 self.assertIs(pod.get("automountServiceAccountToken"), False,
                               "Read-only services must not receive Kubernetes API tokens")
+                projections = [v for v in pod.get('volumes', []) if 'projected' in v]
+                if obj['metadata']['name'] == 'platform-api':
+                    self.assertEqual(pod.get('serviceAccountName'), 'infrapilot-observer')
+                    self.assertEqual(len(projections), 1)
+                    self.assertTrue(any('serviceAccountToken' in s for s in projections[0]['projected']['sources']))
+                else:
+                    self.assertEqual(projections, [])
                 security = pod.get("securityContext", {})
                 self.assertIs(security.get("runAsNonRoot"), True)
                 self.assertGreater(security.get("runAsUser", 0), 0)

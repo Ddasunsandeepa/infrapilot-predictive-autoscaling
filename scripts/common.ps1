@@ -2,6 +2,13 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $env:PATH = "$RepoRoot\.tools;$env:PATH"
 $LocalContext = 'kind-infrapilot'
+function Get-ProjectImage {
+    param([string]$Component)
+    $versions = Get-Content -LiteralPath "$RepoRoot/config/images.json" -Raw | ConvertFrom-Json
+    $version = $versions.$Component
+    if (-not $version -or $version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid image version for $Component" }
+    return "infrapilot/${Component}:$version"
+}
 function Invoke-Checked {
     param([string]$Command, [string[]]$Arguments)
     & $Command @Arguments

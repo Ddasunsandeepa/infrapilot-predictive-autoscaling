@@ -1,0 +1,14 @@
+{
+  "capacity_per_pod_rps": 8,
+  "minimum_replicas": 1,
+  "maximum_replicas": 6,
+  "calibration_status": "measured_conservative_local_profile",
+  "calibration_evidence": "results/calibration-20261221T024835Z/calibration.json",
+  "profile": {
+    "delay_ms": 500,
+    "cpu_iterations": 100000
+  },
+  "headroom_fraction": 0.2,
+  "highest_passing_rps": 10,
+  "limitations": "Single sequential run per stage; local pod/profile/image only; not a universal per-pod capacity"
+}
