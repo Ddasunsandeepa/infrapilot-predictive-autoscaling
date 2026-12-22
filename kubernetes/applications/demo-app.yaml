@@ -33,14 +33,22 @@ spec:
         resources:
           requests: {cpu: 100m, memory: 96Mi}
           limits: {cpu: 500m, memory: 256Mi}
+        # A CPU-throttled (500m) pod under load cannot answer within the 1s
+        # default; liveness then restarted busy pods and removed capacity during
+        # spikes (observed in Phase 2 failure runs). Readiness still sheds an
+        # overloaded pod quickly; liveness restarts only after ~60s unresponsive.
         readinessProbe:
           httpGet: {path: /ready, port: http}
           initialDelaySeconds: 5
           periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
         livenessProbe:
           httpGet: {path: /health, port: http}
           initialDelaySeconds: 10
           periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 6
         volumeMounts:
           - name: tmp
             mountPath: /tmp

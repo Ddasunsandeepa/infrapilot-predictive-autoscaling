@@ -181,6 +181,65 @@ class ConfigurationTests(unittest.TestCase):
         self.assertFalse(grafana.get("ingress", {}).get("enabled", False))
         self.assertFalse(prometheus["server"].get("ingress", {}).get("enabled", False))
 
+    def test_manifest_images_match_version_registry(self):
+        import json
+        versions = json.loads((ROOT / "config/images.json").read_text(encoding="utf-8"))
+        seen = set()
+        for obj in self.apps:
+            if obj["kind"] != "Deployment":
+                continue
+            spec = obj["spec"]["template"]["spec"]
+            for container in spec.get("initContainers", []) + spec["containers"]:
+                repository, tag = container["image"].rsplit(":", 1)
+                if repository.startswith("infrapilot/"):
+                    component = repository.split("/", 1)[1]
+                    with self.subTest(image=container["image"]):
+                        self.assertEqual(tag, versions[component], "Manifest drifted from config/images.json")
+                    seen.add(component)
+        self.assertEqual(seen, set(versions), "Every registered component must be deployed")
+
+    def test_keda_thresholds_match_measured_capacity(self):
+        import json
+        policy = json.loads((ROOT / "config/scaling-policy.json").read_text(encoding="utf-8"))
+        for mode in ("reactive", "hybrid"):
+            scaler = documents(f"kubernetes/scaling/{mode}.yaml")[0]
+            self.assertEqual(scaler["spec"]["minReplicaCount"], policy["minimum_replicas"])
+            self.assertEqual(scaler["spec"]["maxReplicaCount"], policy["maximum_replicas"])
+            for trigger in scaler["spec"]["triggers"]:
+                with self.subTest(mode=mode, trigger=trigger["name"]):
+                    self.assertEqual(float(trigger["metadata"]["threshold"]), policy["capacity_per_pod_rps"])
+
+    def test_runtime_base_images_pinned_by_digest(self):
+        # demo-app is deliberately excluded: its running image is the fixed
+        # calibration/benchmark target and must not be rebuilt mid-study.
+        for dockerfile in ("services/forecast-service/Dockerfile", "services/loadgen/Dockerfile",
+                           "services/platform-api/Dockerfile", "frontend/Dockerfile"):
+            final = [line for line in (ROOT / dockerfile).read_text(encoding="utf-8").splitlines()
+                     if line.startswith("FROM ")][-1]
+            with self.subTest(dockerfile=dockerfile):
+                self.assertRegex(final, r"@sha256:[0-9a-f]{64}")
+
+    def test_frontend_package_updates_keep_signature_verification(self):
+        text = (ROOT / "frontend/Dockerfile").read_text(encoding="utf-8")
+        commands = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+        self.assertNotIn("--allow-untrusted", commands)
+        self.assertIn("--repositories-file /tmp/repositories", text, "Do not rewrite the image's own repository file")
+
+    def test_keda_fallback_never_scales_down_during_metric_outage(self):
+        for mode in ("reactive", "hybrid"):
+            fallback = documents(f"kubernetes/scaling/{mode}.yaml")[0]["spec"]["fallback"]
+            with self.subTest(mode=mode):
+                self.assertEqual(fallback["behavior"], "currentReplicasIfHigher")
+
+    def test_workload_probes_tolerate_throttled_cpu(self):
+        demo = next(o for o in self.apps if o["kind"] == "Deployment" and o["metadata"]["name"] == "demo-app")
+        container = demo["spec"]["template"]["spec"]["containers"][0]
+        liveness, readiness = container["livenessProbe"], container["readinessProbe"]
+        self.assertGreaterEqual(liveness["timeoutSeconds"], 5)
+        self.assertGreaterEqual(liveness["periodSeconds"] * liveness["failureThreshold"], 60,
+                                "Busy pods must not be restarted within a short spike")
+        self.assertGreaterEqual(readiness["timeoutSeconds"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()
