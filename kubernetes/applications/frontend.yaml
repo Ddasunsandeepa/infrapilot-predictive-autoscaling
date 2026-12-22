@@ -20,7 +20,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: frontend
-        image: infrapilot/frontend:0.2.0
+        image: infrapilot/frontend:0.2.1
         imagePullPolicy: IfNotPresent
         ports:
           - name: http
