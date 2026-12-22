@@ -123,3 +123,36 @@ vulnerabilities. The false clean result was caught because the frontend's BusyBo
 version had not changed. Treat a sudden drop to zero as suspect. Check the DB size
 and `metadata.json` before accepting results; CI should fail if the DB is missing
 or implausibly small.
+
+## Checkov Terraform scan (first local run, 2026-12-22)
+
+`bridgecrew/checkov:3.2.382`, same image and arguments as the CI workflow.
+Initial result: 24 passed, 17 failed. Four zero-cost fixes were applied: AKS
+`automatic_upgrade_channel = "patch"` and `node_os_upgrade_channel = "NodeImage"`,
+the Azure Policy add-on, `max_pods = 50`, and an NSG (Azure default rules only) on
+the AKS subnet, ordered before cluster creation. Result: **32 passed, 13 failed**.
+Terraform validates in all three roots. Nothing has been applied to Azure.
+
+Remaining findings are recorded decisions, not suppressions:
+
+| Check | Decision |
+| --- | --- |
+| CKV_AZURE_170 paid AKS SKU | Free tier for the sandbox; use Standard (SLA) for enterprise |
+| CKV_AZURE_232 system-only system pool | Needs a second (user) node pool: cost; required before shared use |
+| CKV_AZURE_117 disk encryption set, CKV2_AZURE_1 storage CMK | Require Key Vault and key-management ownership; platform-managed keys in sandbox |
+| CKV_AZURE_227 host encryption | Requires the `EncryptionAtHost` subscription feature; enable once registered |
+| CKV_AZURE_226 ephemeral OS disks | Depends on VM size cache; validate with the chosen SKU before enabling |
+| CKV_AZURE_172 Secrets Store CSI rotation | Not applicable: the CSI driver is not enabled; workload identity is used |
+| CKV2_AZURE_33 state private endpoint, CKV_AZURE_59 public access | State account denies by default with a /24-or-narrower runner IP allowlist. A private endpoint needs a self-hosted runner inside the VNet: recommended for enterprise |
+| CKV_AZURE_36 trusted Microsoft services bypass | Intentionally disabled (default deny) |
+| CKV_AZURE_206 replication | Default redundancy; choose ZRS/GRS per data-protection requirement |
+| CKV2_AZURE_21 / CKV_AZURE_33 storage logging | Diagnostic logging adds cost; enable with a Log Analytics destination for enterprise. Queue logging is not applicable (no queues) |
+
+## CI container gate semantics
+
+`containers.yml` previously failed on every HIGH/CRITICAL match, including Debian
+advisories without a published fix, so it could never pass. It now (1) reports all
+HIGH/CRITICAL findings without blocking and (2) **blocks on findings with a
+published fix** (`--ignore-unfixed --exit-code 1`). Verified locally: all five
+current images pass the blocking step, and the old frontend 0.2.0 fails it (9
+fixable BusyBox findings). Unfixed advisories remain listed above for review.

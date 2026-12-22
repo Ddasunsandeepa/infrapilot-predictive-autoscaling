@@ -23,12 +23,15 @@ resource "azurerm_kubernetes_cluster" "main" {
   oidc_issuer_enabled               = true
   workload_identity_enabled         = true
   sku_tier                          = "Free"
+  azure_policy_enabled              = true
+  automatic_upgrade_channel         = "patch"
+  node_os_upgrade_channel           = "NodeImage"
   default_node_pool {
     name            = "system"
     node_count      = var.node_count
     vm_size         = var.node_vm_size
     vnet_subnet_id  = var.subnet_id
-    max_pods        = 30
+    max_pods        = 50
     os_disk_size_gb = 64
   }
   identity {
