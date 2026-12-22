@@ -4,7 +4,8 @@ $output = Join-Path $RepoRoot 'results/security'
 $cache = Join-Path $RepoRoot '.tools/trivy-cache'
 New-Item -ItemType Directory -Force $output,$cache | Out-Null
 $archive = Join-Path $output "$Component-image.tar"
-Invoke-Checked docker @('save', "infrapilot/${Component}:0.1.0", '-o', $archive)
+$image = Get-ProjectImage $Component
+Invoke-Checked docker @('save', $image, '-o', $archive)
 Invoke-Checked docker @('run', '--rm', '-v', "${output}:/scan", '-v', "${cache}:/root/.cache/trivy", 'aquasec/trivy:0.59.1',
     'image', '--input', "/scan/$Component-image.tar", '--scanners', 'vuln', '--format', 'json',
     '--output', "/scan/$Component-vulnerabilities.json", '--severity', 'HIGH,CRITICAL', '--exit-code', '1', '--timeout', '5m', '--no-progress')

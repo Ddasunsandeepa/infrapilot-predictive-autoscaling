@@ -1,5 +1,41 @@
 # Azure infrastructure
 
+## Manual OIDC planning gate
+
+`.github/workflows/azure-plan.yml` is a plan-only template, never executed in
+this workspace. It cannot apply or destroy infrastructure. It runs only through
+manual dispatch from main and uses Terraform's native GitHub OIDC integration.
+Configure federation subject `repo:OWNER/REPO:environment:azure-dev` (or
+`azure-staging`), audience `api://AzureADTokenExchange`, and the environment
+secrets/variables named in that workflow. No persistent password is required.
+
+**Before enabling it**, an administrator must create both GitHub environments,
+require independent reviewers, prevent self-review/bypass, and restrict deployments
+to protected main. Referencing an environment in YAML does not configure those
+rules. Verify your GitHub plan supports required reviewers in your repository's
+visibility; otherwise keep the workflow disabled. Use only an isolated approved
+self-hosted runner labelled `infrapilot-azure` with state-network access; never
+attach that privileged runner to untrusted PR workflows.
+
+The planning identity needs read-only cloud discovery plus narrowly scoped state
+blob access. Azure role-assignment creation and applies use a separate authorized
+operator. Plans and full logs can contain sensitive data: this template writes
+them with owner-only permissions to runner temporary storage, prints only the
+plan hash, and removes them even on failure. It deliberately does not upload
+GitHub artifacts. Failed plan diagnostics require an approved private logging
+channel; the template does not expose their contents in public logs.
+
+An actual deployment remains a separate manual change process: generate a saved
+plan at the approved commit, review `terraform show` in an access-controlled
+session, record its SHA-256 and approved commit, and apply those exact bytes with
+the separate deployment identity after approval. Any future automated apply must
+retrieve an immutable plan from approved private storage, verify approved commit
+and hash, and enter a second protected deployment environment. Replanning after
+approval is not equivalent to applying the reviewed saved plan.
+
+Official references: [Azure OIDC federation](https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect)
+and [GitHub environment protection](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+
 The independent Terraform implementation creates a resource group, VNet, AKS
 subnet, user-assigned cluster identity with subnet-scoped Network Contributor,
 private AKS with Entra authentication and local accounts disabled, and optional

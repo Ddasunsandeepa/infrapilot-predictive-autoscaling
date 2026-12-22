@@ -1,0 +1,70 @@
+name: Authorized Azure plan only
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [dev, staging]
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: azure-plan-${{ inputs.environment }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    environment: azure-${{ inputs.environment }}
+    runs-on: [self-hosted, linux, infrapilot-azure]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_USE_OIDC: 'true'
+      ARM_USE_AZUREAD: 'true'
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
+      TF_VAR_admin_group_ids: ${{ vars.AKS_ADMIN_GROUP_IDS_JSON }}
+      TF_VAR_kubernetes_version: ${{ vars.AKS_VERSION }}
+      TF_VAR_location: ${{ vars.AZURE_LOCATION }}
+      TF_IN_AUTOMATION: 'true'
+      TF_INPUT: 'false'
+      STATE_RG: ${{ vars.STATE_RESOURCE_GROUP }}
+      STATE_ACCOUNT: ${{ vars.STATE_STORAGE_ACCOUNT }}
+      TARGET_ENV: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: '1.11.4'
+          terraform_wrapper: false
+      - name: Validate approved environment configuration
+        shell: bash
+        run: |
+          set -eu
+          test -n "$ARM_CLIENT_ID"
+          test -n "$ARM_TENANT_ID"
+          test -n "$ARM_SUBSCRIPTION_ID"
+          test -n "$STATE_RG"
+          test -n "$STATE_ACCOUNT"
+          test -n "$TF_VAR_kubernetes_version"
+          test -n "$TF_VAR_admin_group_ids"
+      - name: Initialize and generate private ephemeral plan
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          terraform -chdir="infrastructure/terraform/environments/$TARGET_ENV" init -backend-config="resource_group_name=$STATE_RG" -backend-config="storage_account_name=$STATE_ACCOUNT" -backend-config=container_name=tfstate -backend-config="key=$TARGET_ENV.terraform.tfstate" -backend-config=use_azuread_auth=true >/dev/null
+          terraform -chdir="infrastructure/terraform/environments/$TARGET_ENV" plan -no-color -out="$RUNNER_TEMP/infrapilot.tfplan" >"$RUNNER_TEMP/infrapilot-plan.log" 2>&1
+          echo 'Plan generated. No apply is implemented in this workflow.'
+          sha256sum "$RUNNER_TEMP/infrapilot.tfplan"
+      - name: Remove sensitive ephemeral files
+        if: always()
+        shell: bash
+        run: rm -f -- "$RUNNER_TEMP/infrapilot.tfplan" "$RUNNER_TEMP/infrapilot-plan.log"

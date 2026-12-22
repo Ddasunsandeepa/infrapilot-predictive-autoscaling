@@ -18,8 +18,12 @@ variable "allowed_ip_cidrs" {
   type        = list(string)
   description = "Approved Terraform runner public IPv4 addresses/CIDRs; storage denies other clients."
   validation {
-    condition     = length(var.allowed_ip_cidrs) > 0 && !contains(var.allowed_ip_cidrs, "0.0.0.0/0")
-    error_message = "Provide restricted runner IP addresses."
+    condition = length(var.allowed_ip_cidrs) > 0 && alltrue([
+      for address in var.allowed_ip_cidrs :
+      can(cidrnetmask(strcontains(address, "/") ? address : "${address}/32")) &&
+      try(tonumber(split("/", "${address}/32")[1]) >= 24, false)
+    ])
+    error_message = "Provide valid IPv4 runner addresses or restricted /24 through /32 IPv4 ranges."
   }
 }
 variable "location" {

@@ -1,5 +1,14 @@
 # Security boundaries and remaining work
 
+Cloud readiness hardening adds nonempty administrator-group UUID validation,
+strict IPv4 runner allowlists (/24 or narrower) and a manual main-only OIDC
+plan workflow. It has no apply/destroy commands or artifact upload. Three
+offline regression checks cover manual dispatch/environment binding, plan
+handling, and private AKS/no admin credentials. These are configuration
+regression tests, not evidence that GitHub protection rules exist or Azure RBAC
+has been approved. Both remain external prerequisites documented in
+[infrastructure.md](infrastructure.md). No cloud operation was performed.
+
 Containers use non-root users. Local services are exposed through loopback
 port forwards. The dashboard is read-only and obtains values from the platform
 API; unavailable values remain unknown. No arbitrary kubectl administration is

@@ -15,7 +15,13 @@ provider "azurerm" {
 }
 variable "subscription_id" { type = string }
 variable "tenant_id" { type = string }
-variable "admin_group_ids" { type = list(string) }
+variable "admin_group_ids" {
+  type = list(string)
+  validation {
+    condition     = length(var.admin_group_ids) > 0 && alltrue([for id in var.admin_group_ids : can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", id))])
+    error_message = "Provide at least one valid Entra administrator group UUID."
+  }
+}
 variable "kubernetes_version" {
   type        = string
   description = "Explicit supported AKS version, verified in target region before planning."
@@ -54,3 +60,4 @@ module "platform" {
 output "cluster_id" { value = module.platform.cluster_id }
 output "cluster_name" { value = module.platform.cluster_name }
 output "resource_group_name" { value = module.platform.resource_group_name }
+
