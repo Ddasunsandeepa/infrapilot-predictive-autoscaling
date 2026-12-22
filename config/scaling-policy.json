@@ -1,14 +1,18 @@
 {
-  "capacity_per_pod_rps": 8,
+  "capacity_per_pod_rps": 17,
   "minimum_replicas": 1,
   "maximum_replicas": 6,
   "calibration_status": "measured_conservative_local_profile",
-  "calibration_evidence": "results/calibration-20261221T024835Z/calibration.json",
+  "calibration_evidence": "results/calibration-20261222T091757Z/calibration.json",
   "profile": {
     "delay_ms": 500,
     "cpu_iterations": 100000
   },
   "headroom_fraction": 0.2,
-  "highest_passing_rps": 10,
-  "limitations": "Single sequential run per stage; local pod/profile/image only; not a universal per-pod capacity"
+  "highest_passing_rps": 22,
+  "first_failing_rps": 25,
+  "stage_rates_rps": [10, 12, 14, 16, 18, 20, 22, 25],
+  "repeats_per_rate": 2,
+  "limitations": "Two sequential 30s runs per rate on one pod; every rate 10..22 passed both, 25 failed both. Specific to this image, probe settings, 500m CPU limit, laptop and workload profile; not a universal per-pod capacity",
+  "superseded": "8 RPS/pod from results/calibration-20261221T024835Z (single run per rate, coarse 10/25 steps, original 1s probes that restarted busy pods)"
 }

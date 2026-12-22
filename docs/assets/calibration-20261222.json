@@ -1,0 +1,226 @@
+{
+  "status": "completed",
+  "profile": {
+    "delay_ms": 500,
+    "cpu_iterations": 100000
+  },
+  "stage_seconds": 30,
+  "headroom_fraction": 0.2,
+  "slo_p95_seconds": 0.75,
+  "criteria": "records complete; emitted/active_seconds >=95% requested; errors <=1%; p95<=750ms",
+  "workload_template_sha256": "4dfec74fe29c212898472f4b51c8d630f1133aff1d9cf51e2971e67a6bfe560f",
+  "stage_rates": [
+    10,
+    12,
+    14,
+    16,
+    18,
+    20,
+    22,
+    25
+  ],
+  "repeats": 2,
+  "highest_passing_rps": 22,
+  "first_failing_rps": 25,
+  "capacity_per_pod": 17,
+  "lower_bound_only": false,
+  "nonmonotonic_passing_rps": [],
+  "per_rate": {
+    "10": {
+      "repeats": 2,
+      "passes": 2
+    },
+    "12": {
+      "repeats": 2,
+      "passes": 2
+    },
+    "14": {
+      "repeats": 2,
+      "passes": 2
+    },
+    "16": {
+      "repeats": 2,
+      "passes": 2
+    },
+    "18": {
+      "repeats": 2,
+      "passes": 2
+    },
+    "20": {
+      "repeats": 2,
+      "passes": 2
+    },
+    "22": {
+      "repeats": 2,
+      "passes": 2
+    },
+    "25": {
+      "repeats": 2,
+      "passes": 0
+    }
+  },
+  "limitations": "2 sequential run(s) per stage; local pod/profile/image only; not a universal per-pod capacity",
+  "stages": [
+    {
+      "requested_rps": 10,
+      "repeat": 1,
+      "scheduled": 300,
+      "emitted": 300,
+      "achieved_emitted_rps": 10.000476065092325,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.5436132650065701,
+      "passes": true
+    },
+    {
+      "requested_rps": 12,
+      "repeat": 1,
+      "scheduled": 360,
+      "emitted": 360,
+      "achieved_emitted_rps": 12.000898046938657,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.5557527990022209,
+      "passes": true
+    },
+    {
+      "requested_rps": 14,
+      "repeat": 1,
+      "scheduled": 420,
+      "emitted": 420,
+      "achieved_emitted_rps": 14.00059650101536,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.5415393690054771,
+      "passes": true
+    },
+    {
+      "requested_rps": 16,
+      "repeat": 1,
+      "scheduled": 480,
+      "emitted": 480,
+      "achieved_emitted_rps": 16.000535601424797,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.5502292890159879,
+      "passes": true
+    },
+    {
+      "requested_rps": 18,
+      "repeat": 1,
+      "scheduled": 540,
+      "emitted": 540,
+      "achieved_emitted_rps": 18.000828447322355,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.5465293159941211,
+      "passes": true
+    },
+    {
+      "requested_rps": 20,
+      "repeat": 1,
+      "scheduled": 600,
+      "emitted": 600,
+      "achieved_emitted_rps": 20.00156224055052,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.5514380279928446,
+      "passes": true
+    },
+    {
+      "requested_rps": 22,
+      "repeat": 1,
+      "scheduled": 660,
+      "emitted": 660,
+      "achieved_emitted_rps": 22.00109525410868,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.5646800690155942,
+      "passes": true
+    },
+    {
+      "requested_rps": 25,
+      "repeat": 1,
+      "scheduled": 750,
+      "emitted": 750,
+      "achieved_emitted_rps": 25.001285340904158,
+      "error_ratio": 0.04133333333333333,
+      "p95_seconds": 2.325360880990047,
+      "passes": false
+    },
+    {
+      "requested_rps": 10,
+      "repeat": 2,
+      "scheduled": 300,
+      "emitted": 300,
+      "achieved_emitted_rps": 10.000563414844258,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.5361161140026525,
+      "passes": true
+    },
+    {
+      "requested_rps": 12,
+      "repeat": 2,
+      "scheduled": 360,
+      "emitted": 360,
+      "achieved_emitted_rps": 12.000635562224282,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.5427464719978161,
+      "passes": true
+    },
+    {
+      "requested_rps": 14,
+      "repeat": 2,
+      "scheduled": 420,
+      "emitted": 420,
+      "achieved_emitted_rps": 14.001084777319385,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.558372326020617,
+      "passes": true
+    },
+    {
+      "requested_rps": 16,
+      "repeat": 2,
+      "scheduled": 480,
+      "emitted": 480,
+      "achieved_emitted_rps": 16.000510041282777,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.5528543620021082,
+      "passes": true
+    },
+    {
+      "requested_rps": 18,
+      "repeat": 2,
+      "scheduled": 540,
+      "emitted": 540,
+      "achieved_emitted_rps": 18.000650477073346,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.5754543080111034,
+      "passes": true
+    },
+    {
+      "requested_rps": 20,
+      "repeat": 2,
+      "scheduled": 600,
+      "emitted": 600,
+      "achieved_emitted_rps": 19.999995549520847,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.6398315939877648,
+      "passes": true
+    },
+    {
+      "requested_rps": 22,
+      "repeat": 2,
+      "scheduled": 660,
+      "emitted": 660,
+      "achieved_emitted_rps": 22.00051893822518,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.6237638769962359,
+      "passes": true
+    },
+    {
+      "requested_rps": 25,
+      "repeat": 2,
+      "scheduled": 750,
+      "emitted": 750,
+      "achieved_emitted_rps": 25.000048677221343,
+      "error_ratio": 0.0,
+      "p95_seconds": 0.7922296249889769,
+      "passes": false
+    }
+  ],
+  "source": "results/calibration-20261222T091757Z/calibration.json (ignored raw evidence)"
+}

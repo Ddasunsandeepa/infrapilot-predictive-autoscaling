@@ -38,7 +38,7 @@ spec:
       metadata:
         serverAddress: http://prometheus-server.infrapilot.svc.cluster.local
         query: 'max(infrapilot_load_offered_rps) and on() (max(up{job="infrapilot-load"}) == 1) and on() (time() - max(timestamp(infrapilot_load_offered_rps)) < 30)'
-        threshold: '8'
+        threshold: '17'
         ignoreNullValues: 'false'
     - type: prometheus
       name: forecast
@@ -46,5 +46,5 @@ spec:
       metadata:
         serverAddress: http://prometheus-server.infrapilot.svc.cluster.local
         query: '(max(infrapilot_forecast_demand_rps) and on() (max(infrapilot_forecast_valid) == 1) and on() (time() - max(infrapilot_forecast_generated_timestamp_seconds) < 45) and on() (max(up{job="infrapilot-forecast"}) == 1)) or vector(0)'
-        threshold: '8'
+        threshold: '17'
         ignoreNullValues: 'false'

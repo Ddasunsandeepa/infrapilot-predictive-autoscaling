@@ -38,5 +38,5 @@ spec:
       metadata:
         serverAddress: http://prometheus-server.infrapilot.svc.cluster.local
         query: 'max(infrapilot_load_offered_rps) and on() (max(up{job="infrapilot-load"}) == 1) and on() (time() - max(timestamp(infrapilot_load_offered_rps)) < 30)'
-        threshold: '8'
+        threshold: '17'
         ignoreNullValues: 'false'

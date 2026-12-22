@@ -7,6 +7,9 @@ RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 COPY infrapilot /app/infrapilot
 RUN useradd --uid 10001 --create-home app && mkdir /models && chown app:app /models
 USER 10001:10001
-RUN python -m infrapilot.forecasting.model --output /models/model.joblib
+# Train at build time from committed telemetry observed on the local platform
+# (scripts/verification/collect_training_series.py), not the synthetic series.
+COPY config/training/observed-periodic.csv /app/training/observed-periodic.csv
+RUN python -m infrapilot.forecasting.model --input-csv /app/training/observed-periodic.csv --sample-seconds 10 --horizon-steps 3 --output /models/model.joblib
 EXPOSE 8000
 CMD ["uvicorn", "infrapilot.forecasting.service:app", "--host", "0.0.0.0", "--port", "8000"]
