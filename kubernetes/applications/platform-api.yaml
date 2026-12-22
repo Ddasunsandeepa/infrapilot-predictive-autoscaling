@@ -12,6 +12,7 @@ spec:
       labels: {app: platform-api}
     spec:
       automountServiceAccountToken: false
+      serviceAccountName: infrapilot-observer
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -20,12 +21,14 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: platform-api
-        image: infrapilot/api:0.1.0
+        image: infrapilot/api:0.2.0
         imagePullPolicy: IfNotPresent
         ports:
           - name: http
             containerPort: 8000
         env:
+          - name: INFRAPILOT_ENVIRONMENT
+            value: local
           - name: PROMETHEUS_URL
             value: http://prometheus-server.infrapilot.svc.cluster.local
           - name: FORECAST_URL
@@ -47,9 +50,30 @@ spec:
           initialDelaySeconds: 10
           periodSeconds: 10
         volumeMounts:
+          - name: observer-token
+            mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+            readOnly: true
+          - name: experiments
+            mountPath: /data/experiments
+            readOnly: true
           - name: tmp
             mountPath: /tmp
       volumes:
+        - name: observer-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+        - name: experiments
+          configMap:
+            name: infrapilot-experiment-reports
+            optional: true
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi

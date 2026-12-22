@@ -1,0 +1,43 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: infrapilot-observer, namespace: infrapilot}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: infrapilot-observer, namespace: infrapilot}
+rules:
+- apiGroups: ['']
+  resources: [pods, events]
+  verbs: [get, list]
+- apiGroups: [apps]
+  resources: [deployments]
+  verbs: [get, list]
+- apiGroups: [autoscaling]
+  resources: [horizontalpodautoscalers]
+  verbs: [get, list]
+- apiGroups: [keda.sh]
+  resources: [scaledobjects]
+  verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: infrapilot-observer, namespace: infrapilot}
+subjects:
+- {kind: ServiceAccount, name: infrapilot-observer, namespace: infrapilot}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: infrapilot-observer}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: infrapilot-node-observer}
+rules:
+- apiGroups: ['']
+  resources: [nodes]
+  verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: infrapilot-node-observer}
+subjects:
+- {kind: ServiceAccount, name: infrapilot-observer, namespace: infrapilot}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: infrapilot-node-observer}

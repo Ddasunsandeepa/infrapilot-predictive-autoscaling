@@ -8,9 +8,12 @@ from fastapi import FastAPI, Query
 from .forecast_proxy import router
 from .policy import recommend
 from dataclasses import asdict
+from .config import scaling_policy
+from .operations import router as operations_router, get_scaling_mode
 
 app = FastAPI(title='InfraPilot platform API', version='0.1.0')
 app.include_router(router)
+app.include_router(operations_router)
 PROM = os.getenv('PROMETHEUS_URL', 'http://prometheus-server:80').rstrip('/')
 QUERIES = {
     'actual_rps': 'max(infrapilot_load_offered_rps) and on() (max(up{job="infrapilot-load"}) == 1) and on() (time() - max(timestamp(infrapilot_load_offered_rps)) < 30)',
@@ -53,15 +56,18 @@ async def overview():
     result = dict(zip(QUERIES, values))
     result['generated_at'] = time.time()
     result['platform_health'] = 'degraded' if any(v['error'] for v in values) else 'available'
-    result['scaling_mode'] = os.getenv('SCALING_MODE', 'unknown')
+    result['scaling_mode'] = await get_scaling_mode()
+    policy = scaling_policy()
+    result['capacity_policy'] = policy
     actual = result['actual_rps']['value']
     forecast = result['forecast_rps']['value']
     if actual is not None:
-        decision = recommend(actual, forecast, per_pod=10, maximum=6)
-        result['recommendation'] = {**asdict(decision), 'per_pod_rps': 10,
+        capacity = policy['capacity_per_pod_rps']
+        decision = recommend(actual, forecast, per_pod=capacity, minimum=policy['minimum_replicas'], maximum=policy['maximum_replicas'])
+        result['recommendation'] = {**asdict(decision), 'per_pod_rps': capacity,
             'explanation': f'Actual demand {actual:.1f} RPS; '+
                 ('forecast unavailable; using reactive demand. ' if forecast is None else f'valid forecast {forecast:.1f} RPS. ')+
-                f'At experimental capacity 10 RPS/pod, recommend {decision.replicas} replicas within 1..6. '+
+                f'At {policy["calibration_status"]} capacity {capacity} RPS/pod, recommend {decision.replicas} replicas within {policy["minimum_replicas"]}..{policy["maximum_replicas"]}. '+
                 'This calculation is separate from observed HPA decisions.'}
     else:
         result['recommendation'] = None
@@ -69,17 +75,28 @@ async def overview():
 
 
 @app.get('/api/v1/history')
+@app.get('/api/v1/scaling/history')
 async def history(minutes: int = Query(default=15, ge=1, le=60)):
     now = time.time()
+    expressions = {'actual_rps': QUERIES['actual_rps'], 'forecast_rps': QUERIES['forecast_rps'],
+                   'ready_replicas': QUERIES['actual_replicas'], 'desired_replicas': QUERIES['desired_replicas']}
+    points, errors = {}, {}
     async with httpx.AsyncClient(timeout=5) as client:
-        try:
+        async def query_range(name, expression):
+          try:
             response = await client.get(f'{PROM}/api/v1/query_range', params={
-                'query': QUERIES['actual_rps'], 'start': now - minutes*60, 'end': now, 'step': 15})
+                'query': expression, 'start': now - minutes*60, 'end': now, 'step': 15})
             response.raise_for_status()
             body = response.json()
-            if body.get('status') != 'success':
+            if body.get('status') != 'success' or len(body.get('data', {}).get('result', [])) != 1:
                 raise ValueError('Prometheus query failed')
-            return {'measurements': [{'timestamp': float(t), 'actual_rps': float(v)}
-                                     for series in body['data']['result'] for t, v in series['values']], 'error': None}
-        except (httpx.HTTPError, ValueError, KeyError) as exc:
-            return {'measurements': [], 'error': str(exc)}
+            for timestamp, raw_value in body['data']['result'][0]['values']:
+                timestamp, value = float(timestamp), float(raw_value)
+                if not math.isfinite(timestamp) or not math.isfinite(value) or value < 0:
+                    raise ValueError('Invalid time-series observation')
+                points.setdefault(timestamp, {'timestamp': timestamp})[name] = value
+          except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            errors[name] = str(exc)
+        await asyncio.gather(*(query_range(name, q) for name, q in expressions.items()))
+    return {'measurements': [points[t] for t in sorted(points)], 'errors': errors,
+            'error': errors.get('actual_rps'), 'bounds': scaling_policy()}
