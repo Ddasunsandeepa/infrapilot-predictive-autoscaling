@@ -112,13 +112,29 @@ def main():
         if args.case != "scaler-prometheus-unreachable":
             profile = {"scenario": "spike" if args.case == "unexpected-spike" else "constant", "duration": args.duration,
                        "peak_rps": args.peak_rps, "seed": 42, "delay_ms": 500, "cpu_iterations": 100000}
-            write(directory / "load-accepted.json", service("loadgen", "/api/v1/start", profile))
+            accepted = service("loadgen", "/api/v1/start", profile)
+            state["load_run_id"] = accepted.get("run_id")
+            write(directory / "load-accepted.json", accepted)
         deadline = time.monotonic()+args.duration
         index = 0
         while time.monotonic() < deadline:
             time.sleep(min(10, max(0, deadline-time.monotonic())))
             snapshot(directory, str(index))
             index += 1
+        if args.case != "scaler-prometheus-unreachable":
+            # Keep the generator's own outcome record: user-visible errors and latency.
+            drain = time.monotonic() + 45
+            while service("loadgen", "/api/v1/status").get("running") and time.monotonic() < drain:
+                time.sleep(3)
+            result = service("loadgen", "/api/v1/results")
+            if result.get("run_id") == state.get("load_run_id"):
+                latencies = sorted(r["latency_seconds"] for r in result.get("requests", [])
+                                   if isinstance(r.get("latency_seconds"), (int, float)))
+                state["load_outcome"] = {
+                    "scheduler": result.get("scheduler"),
+                    "p95_seconds": latencies[math.ceil(.95*len(latencies))-1] if latencies else None}
+            else:
+                state["load_outcome"] = {"error": "Load result identity mismatch or still running"}
         state["status"] = "observations_completed"
     except BaseException as exc:
         state.update(status="failed", error=f"{type(exc).__name__}: {exc}")

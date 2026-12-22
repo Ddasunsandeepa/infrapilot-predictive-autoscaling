@@ -62,6 +62,7 @@ def summarize(folder):
     return {"case": config["case"], "status": config["status"],
             "configuration_restored": config.get("configuration_restored"),
             "started_at": started, "ended_at": config.get("ended_at"), "timeline": rows,
+            "load_outcome": config.get("load_outcome"),
             "warning_events": [dict(zip(("time", "reason", "object", "message"), w)) for w in sorted(warnings)]}
 
 
@@ -83,6 +84,9 @@ def main():
         print(" | ".join(columns))
         for item in result["timeline"]:
             print(" | ".join(str(round(item[c], 2) if isinstance(item[c], float) else item[c]) for c in columns))
+        outcome = result.get("load_outcome") or {}
+        if outcome.get("scheduler"):
+            print(f"  load outcomes: {outcome['scheduler'].get('outcomes')} p95={outcome.get('p95_seconds')}")
         relevant = [w for w in result["warning_events"] if w["time"] >= time_iso(result["started_at"])]
         for warning in relevant[-8:]:
             print(f"  WARN {warning['time']} {warning['reason']} {warning['object']}: {warning['message']}")
