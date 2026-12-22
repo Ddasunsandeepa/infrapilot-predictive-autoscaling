@@ -6,6 +6,7 @@ day27
 day28
 keda
 frontend/node_modules
+frontend/dist
 results
 artifacts
 **/__pycache__
