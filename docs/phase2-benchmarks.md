@@ -128,3 +128,47 @@ raw prediction first and at least60seconds to cross the45second freshness limit.
 This is kept separate from predictor process unavailability.
 
 No new Phase2 runtime result is claimed merely because these helpers exist.
+
+## Results: run `phase2-20261221T030042Z` (8 RPS/pod, step-recovery profile)
+
+Four modes × two repetitions, shuffled order, `recovery` scenario (32 RPS for 45 s,
+then 2 RPS for 45 s), 500 ms / 100,000-iteration profile, 90 s seeded prelude at two
+replicas, 60 s recovery window, 5 s query-range grid. All eight trials were
+comparison-eligible: every scheduled request was emitted (ratio 1.0), with no
+generator rejections and complete records. Each trial carried 1,530 measured requests.
+
+| Mode | Failures | P95 ms (r1 / r2) | Replicas | Pod-hours (each rep) | Scale-up to 4 ready | Back to 2 after drop |
+| --- | ---: | --- | --- | --- | --- | --- |
+| fixed | 0 | 523 / 534 | 2 | 0.0833 | n/a | n/a |
+| CPU HPA | 0 | 526 / 574 | 2–6 | 0.210 / 0.201 | 30 s | not within window |
+| reactive KEDA | 0 | 523 / 765 | 2–4 | 0.1417 | 15–20 s | 85–90 s |
+| hybrid KEDA | 0 | 526 / 546 | 2–4 | 0.1417 | 15 s | 85 s |
+
+Pod-hours integrate `kube_deployment_status_replicas` over the exact window
+(`started_at` to `offered_ended_at` + 60 s = 150 s) on the 5 s grid, divided by
+3600. Coverage was complete in every trial. They are replica-time, not node
+allocation or billing.
+
+**Hybrid was indistinguishable from reactive.** Scale-up and scale-down timing
+matched within one 5 s sample, and pod-hours were identical. The cause was
+measured, not assumed:
+
+1. The deployed model was trained on a synthetic series spanning 2.0–17.7 RPS.
+   Tree models cannot predict above their training range, so during the 32 RPS
+   peak the raw forecast stayed at ~15 RPS, below actual demand. The policy uses
+   `max(actual, forecast)`, so the forecast could never change a decision.
+2. Forecast MAE was 10.7–11.9 RPS with negative bias (underprediction) in all trials.
+3. After demand fell, the stale-high forecast (~15 RPS) was **rejected** by the new
+   `abrupt_demand_recovery` guard. The Phase 1 defect (forecast holding replicas
+   after recovery) did not recur. The remaining 85–90 s hold comes from HPA
+   scale-down stabilisation (60 s window, 1 pod per 30 s), identical in reactive mode.
+
+**The 8 RPS/pod capacity was too conservative.** Fixed mode at two replicas served
+the 32 RPS peak (16 RPS/pod) with zero failures and p95 ~530 ms. Recalibration on
+2026-12-22 (finer stages, two repeats, corrected probes) measured 17 RPS/pod; see
+`docs/assets/calibration-20261222.json`.
+
+The reactive r2 p95 of 765 ms is a single outlier, so two repetitions cannot
+separate it from noise. **No mode showed a measurable latency or reliability
+advantage on this profile, and the forecast provided no benefit.** This run is not
+comparable with later runs: capacity, probe settings and pod template differ.
