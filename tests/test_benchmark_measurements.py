@@ -90,6 +90,21 @@ class MeasurementTests(unittest.TestCase):
             self.assertEqual(measured["approximate_forecast_bias_rps"], -5)
             # gen+horizon=130 is outside this window; using it would lose the pair.
 
+    def test_capacity_shortage_episodes_use_ready_replicas_and_skip_gaps(self):
+        rows = [{"timestamp": t, "actual_rps": d, "available_replicas": r} for t, d, r in [
+            (0, 10, 1), (5, 30, 1), (10, 30, 1), (15, 30, 2), (20, 10, 2), (25, 10, 2),
+            (100, 30, 1), (105, 30, 2)]]
+        result = REPORT.capacity_episodes(rows, 17, 0, 105, maximum_gap_seconds=12.5)
+        # 30 RPS needs 2 pods at 17 RPS/pod: short t=5..15 (10 s) and t=100..105 (5 s).
+        # The 25->100 interval exceeds the gap limit and is skipped, not bridged.
+        self.assertEqual(result["seconds_ready_capacity_below_demand"], 15)
+        self.assertEqual(result["shortage_episodes"], 2)
+        self.assertEqual(result["max_shortage_episode_seconds"], 10)
+        self.assertEqual(result["unserved_demand_request_seconds_at_capacity"], 13 * 15)
+        # 2 ready while 10 RPS needs 1: one excess replica for t=20..25 only.
+        self.assertAlmostEqual(result["excess_replica_hours_above_need"], 5 / 3600)
+        self.assertEqual(result["covered_seconds"], 30)
+
 
 if __name__ == "__main__":
     unittest.main()

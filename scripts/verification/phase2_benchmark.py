@@ -183,11 +183,14 @@ def main():
     parser.add_argument("--delay-ms", type=int, default=100)
     parser.add_argument("--cpu-iterations", type=int, default=10000)
     parser.add_argument("--sample-seconds", type=int, default=5)
+    parser.add_argument("--period-seconds", type=int, default=600,
+                        help="Cycle length for the periodic scenario; must match the model's training series")
     args = parser.parse_args()
     if len(set(args.modes)) != len(args.modes):
         parser.error("Modes must be unique; use repetitions to repeat trials")
     if not (1 <= args.repetitions <= 10 and 10 <= args.duration <= 600 and 10 <= args.warmup <= 1800 and 1 <= args.peak_rps <= 100
-            and 0 < args.capacity_per_pod and 1 <= args.sample_seconds <= 15 and 5 <= args.recovery <= 600):
+            and 0 < args.capacity_per_pod and 1 <= args.sample_seconds <= 15 and 5 <= args.recovery <= 600
+            and 30 <= args.period_seconds <= 1800):
         parser.error("Invalid bounded experiment parameters")
     calibration = (ROOT / args.calibration_evidence).resolve()
     if not calibration.is_relative_to(ROOT) or not calibration.is_file():
@@ -254,7 +257,8 @@ def main():
                 boundary_code = f"from pathlib import Path; Path('/tmp/forecast-history-start').write_text('{boundary}')"
                 kube("-n", "infrapilot", "exec", "deployment/forecast-service", "--", "python", "-c", boundary_code)
                 profile = {"scenario": args.scenario, "duration": args.duration, "peak_rps": args.peak_rps,
-                           "seed": args.seed, "delay_ms": args.delay_ms, "cpu_iterations": args.cpu_iterations}
+                           "seed": args.seed, "delay_ms": args.delay_ms, "cpu_iterations": args.cpu_iterations,
+                           "period_seconds": args.period_seconds}
                 warmup = {**profile, "duration": args.warmup}
                 accepted = service("loadgen", "/api/v1/start", warmup)
                 if not accepted.get("run_id"):

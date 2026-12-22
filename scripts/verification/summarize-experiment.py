@@ -52,6 +52,56 @@ def integrate_window(samples, key, start, end, *, maximum_gap_seconds=15):
             "coverage_fraction": covered/(end-start), "complete": complete}
 
 
+def capacity_episodes(samples, capacity, start, end, maximum_gap_seconds):
+    """Compare offered demand with *ready* capacity at the calibrated rate.
+
+    Uses step (left-value) integration between consecutive in-window samples that
+    both carry demand and available replicas; gaps above maximum_gap_seconds are
+    skipped, never bridged. A shortage episode is a run of samples where
+    ceil(demand/capacity) exceeds available replicas; its duration is the
+    scale-up lag the workload experienced at that capacity.
+    """
+    rows = []
+    for row in samples:
+        t = number(row, "timestamp")
+        demand, ready = number(row, "actual_rps"), number(row, "available_replicas")
+        if t is not None and start <= t <= end and demand is not None and ready is not None:
+            rows.append((t, demand, ready))
+    rows.sort()
+    shortage = deficit = excess = covered = 0.0
+    episodes, current = [], None
+    for (t, demand, ready), (t2, _, _) in zip(rows, rows[1:]):
+        dt = t2 - t
+        if dt <= 0 or dt > maximum_gap_seconds:
+            if current is not None:
+                episodes.append(current)
+                current = None
+            continue
+        covered += dt
+        required = math.ceil(demand / capacity) if demand > 0 else 0
+        if required > ready:
+            shortage += dt
+            deficit += (demand - ready * capacity) * dt
+            current = (current or 0.0) + dt
+        else:
+            excess += max(0.0, ready - max(required, 1)) * dt
+            if current is not None:
+                episodes.append(current)
+                current = None
+    if current is not None:
+        episodes.append(current)
+    window = end - start
+    return {"window_seconds": window, "covered_seconds": covered,
+            "coverage_fraction": covered / window if window > 0 else None,
+            "seconds_ready_capacity_below_demand": shortage,
+            "unserved_demand_request_seconds_at_capacity": deficit,
+            "shortage_episodes": len(episodes),
+            "mean_shortage_episode_seconds": fmean(episodes) if episodes else 0.0,
+            "max_shortage_episode_seconds": max(episodes) if episodes else 0.0,
+            "excess_replica_hours_above_need": excess / 3600,
+            "basis": "ready replicas x calibrated capacity vs offered demand; step integration, minimum 1 replica needed"}
+
+
 def summarize_phase2(folder, config):
     """Summarize exact per-trial windows; unknown full-window values stay null."""
     output = {"schema_version": 2, "environment": "local-kubernetes", "run_id": config["run_id"],
@@ -130,7 +180,8 @@ def summarize_phase2(folder, config):
                     scheduler=scheduler, calibrated_capacity_per_pod=capacity,
                     forecast_pairs=len(matched), approximate_forecast_mae_rps=fmean(abs(v) for v in matched) if matched else None,
                     approximate_forecast_rmse_rps=math.sqrt(fmean(v*v for v in matched)) if matched else None,
-                    approximate_forecast_bias_rps=fmean(matched) if matched else None)
+                    approximate_forecast_bias_rps=fmean(matched) if matched else None,
+                    capacity_comparison=capacity_episodes(samples, capacity, start, end, gap))
         for name, unit in (("namespace_cpu_cores", 1), ("namespace_memory_bytes", 1024**2)):
             measurement = resources[name]
             value = measurement["full_window_integral_value_seconds"]
