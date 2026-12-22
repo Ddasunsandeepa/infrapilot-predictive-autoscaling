@@ -1,5 +1,61 @@
 # Forecasting lifecycle
 
+## Forecast admission hardening
+
+The recovery guard rejects a positive forecast when the latest observed demand
+falls below `FORECAST_RECOVERY_RATIO` (default0.5) times the recent mean and the
+forecast exceeds the latest demand (with the idle floor). It reacts immediately
+to `[40,40,40,40,40,0]`, preserving the raw forecast for diagnosis while excluding
+it from scaling. This conservative guard may miss a real imminent rebound;
+independent reactive demand remains active. Ordinary rising ramps remain eligible.
+
+For explicitly controlled stale-forecast tests only, set
+`FORECAST_REFRESH_PAUSE_FILE` to a trusted local sentinel path. Creating that file
+pauses refresh without modifying the existing prediction/timestamp or stopping
+metrics. Removing it resumes refresh. Disabled by default; there is no public
+mutation endpoint. Forecast freshness still expires normally while paused.
+
+For a separately labeled short benchmark, `FORECAST_MODEL_OVERRIDE=random_forest`
+selects the already trained/evaluated RF in the same artifact. This does not
+change the validation winner or retrain the model. The latest endpoint reports
+`effective_model`, `validation_winner`, `model_override` and the effective minimum
+history requirement (60 seconds for RF). Only evaluated whitelisted models are
+accepted. This operational override is not a claim that RF outperformed the winner.
+
+Alternatively configure `FORECAST_HISTORY_START_FILE=/tmp/forecast-history-start`
+and initialize that file with a numeric Unix timestamp. The worker reads it each
+refresh, allowing the local experiment runner to advance the boundary without a
+pod restart. The file must exist and be finite/nonnegative; future boundaries
+are rejected when fetching. Advancing it immediately makes older forecasts
+ineligible. Writes should use an atomic temporary-file rename to avoid partial
+reads; failures revoke admission rather than using an unvalidated boundary.
+
+Raw demand predictions remain exposed even when policy rejects them. The existing
+`infrapilot_forecast_valid` metric and API `valid` now mean fresh **and admitted**;
+`infrapilot_forecast_available`/API `available` separately mean a fresh prediction
+exists. `admission_reason` and `reactive_fallback_used` explain rejection. The
+fallback indicator means the predictive input is neutralized; it does not prove
+that an external reactive controller is healthy. No alternate model is silently
+substituted. These are conservative uncalibrated heuristics, not statistical
+confidence estimates or proof of forecast accuracy.
+
+Defaults reject positive forecasts when all six recent demand samples are <=0.5
+RPS (`FORECAST_IDLE_RPS`), forecast uplift beyond three times recent mean demand
+(`FORECAST_MAX_UPLIFT_RATIO`), and mean demand outside the saved training range.
+Older artifacts lack the training range, so that check is unavailable until a
+new artifact is explicitly trained. These controls intentionally sacrifice
+prediction of a spike from idle demand to prevent unsupported seasonal forecasts
+holding replicas after recovery. Validate thresholds on independent comparable
+runs before relaxing them. The independent reactive metric remains unchanged.
+
+Set `FORECAST_HISTORY_START` to the run-start Unix timestamp to exclude earlier
+experiment history without rebuilding or retraining. New isolated history must
+warm up again, including the selected seasonal model's required observations.
+Readiness now means a trusted model is loaded; prediction availability, admission
+and freshness are separate diagnostic states so endpoints stay reachable during
+warm-up or rejection. Query or inference failure immediately revokes admission
+and retains the previous raw prediction and generation timestamp for diagnosis.
+
 ## Collect observed local measurements
 
 With the local Prometheus port-forward running, choose a contiguous period when

@@ -78,6 +78,7 @@ def train(values, *, horizon_steps=3, sample_seconds=10, seed=42, source="synthe
                 "horizon_seconds": horizon_steps * sample_seconds,
                 "horizon_steps": horizon_steps, "sample_seconds": sample_seconds,
                 "seed": seed, "features": FEATURES, "selected_model": selected,
+                "training_demand_range": [float(values[:split].min()), float(values[:split].max())],
                 "training_count": len(train_origins), "test_count": len(test_origins),
                 "validation_count": len(validation_origins),
                 "last_training_label_index": train_origins[-1] + horizon_steps,
@@ -113,6 +114,19 @@ def predict(bundle, history):
     return result
 
 
+def read_csv(path, sample_seconds):
+    import csv
+    with open(path, newline='', encoding='utf-8') as handle:
+        rows = list(csv.DictReader(handle))
+    values = [float(row['demand_rps']) for row in rows]
+    if rows and 'timestamp' in rows[0]:
+        timestamps = [float(row['timestamp']) for row in rows]
+        if (not all(math.isfinite(t) and t >= 0 for t in timestamps)
+                or any(abs(b - a - sample_seconds) > .001 for a, b in zip(timestamps, timestamps[1:]))):
+            raise ValueError('CSV timestamps do not match configured sampling interval')
+    return values
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", default="results/model.joblib")
@@ -121,9 +135,7 @@ def main():
     parser.add_argument("--sample-seconds", type=int, default=10)
     args = parser.parse_args()
     if args.input_csv:
-        import csv
-        with open(args.input_csv, newline="", encoding="utf-8") as handle:
-            values = [float(row["demand_rps"]) for row in csv.DictReader(handle)]
+        values = read_csv(args.input_csv, args.sample_seconds)
         source = "user CSV: " + Path(args.input_csv).name
     else:
         values, source = synthetic_series(), "synthetic recurring traffic; seed=42"

@@ -37,6 +37,20 @@ class ForecastTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 features(values)
 
+    def test_raw_forecast_available_but_not_admitted_after_recovery(self):
+        app = create_app(bundle=self.bundle, start_worker=False)
+        with patch('infrapilot.forecasting.service.fetch_history', return_value=[40] * 59 + [0]), patch('infrapilot.forecasting.service.predict', return_value=40):
+            asyncio.run(app.state.refresh_once())
+        with TestClient(app) as client:
+            payload = client.get('/api/v1/forecast/latest').json()
+            self.assertEqual(payload['demand_rps'], 40)
+            self.assertTrue(payload['available'])
+            self.assertFalse(payload['valid'])
+            self.assertEqual(payload['admission_reason'], 'abrupt_demand_recovery')
+            metrics = client.get('/metrics').text
+            self.assertIn('infrapilot_forecast_available 1.0', metrics)
+            self.assertIn('infrapilot_forecast_valid 0.0', metrics)
+
     def test_staleness_and_future_timestamp(self):
         state = ForecastState(100, 100)
         self.assertTrue(state.valid(120))
@@ -47,7 +61,7 @@ class ForecastTests(unittest.TestCase):
         app = create_app(bundle=self.bundle, start_worker=False)
         with TestClient(app) as client:
             self.assertEqual(client.get("/health").status_code, 200)
-            self.assertEqual(client.get("/ready").status_code, 503)
+            self.assertEqual(client.get("/ready").status_code, 200)
             app.state.forecast.demand = 123
             app.state.forecast.generated_at = time.time()
             self.assertEqual(client.get("/ready").status_code, 200)

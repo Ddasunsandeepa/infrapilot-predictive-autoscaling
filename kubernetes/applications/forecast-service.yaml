@@ -13,6 +13,21 @@ spec:
       labels: {app: forecast-service}
     spec:
       automountServiceAccountToken: false
+      initContainers:
+        - name: initialize-history-boundary
+          image: infrapilot/forecast:0.2.0
+          imagePullPolicy: IfNotPresent
+          command: [python, '-c', "from pathlib import Path; Path('/tmp/forecast-history-start').write_text('0', encoding='utf-8')"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -21,12 +36,18 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: forecast-service
-        image: infrapilot/forecast:0.1.0
+        image: infrapilot/forecast:0.2.0
         imagePullPolicy: IfNotPresent
         ports:
           - name: http
             containerPort: 8000
         env:
+          - name: FORECAST_HISTORY_START_FILE
+            value: /tmp/forecast-history-start
+          - name: FORECAST_MODEL_OVERRIDE
+            value: random_forest
+          - name: FORECAST_REFRESH_PAUSE_FILE
+            value: /tmp/forecast-refresh-paused
           - name: PROMETHEUS_URL
             value: http://prometheus-server.infrapilot.svc.cluster.local
           - name: FORECAST_URL
