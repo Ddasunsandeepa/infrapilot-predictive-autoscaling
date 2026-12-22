@@ -25,3 +25,21 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                                          {'latency_seconds': 0.3, 'outcome': 'failed'}]})
         self.assertEqual(result['failed_requests'], 1)
         self.assertEqual(result['successful_requests'], 1)
+
+
+class ForecastStateTests(unittest.TestCase):
+    def state(self, forecast, validity, validity_error=None):
+        from infrapilot.api import forecast_state
+        return forecast_state({'forecast_rps': {'value': forecast, 'error': None if forecast is not None else 'absent'},
+                               'forecast_valid': {'value': validity, 'error': validity_error}})
+
+    def test_rejected_forecast_is_an_expected_state_not_a_failure(self):
+        self.assertEqual(self.state(None, 0.0), 'not_admitted')
+
+    def test_admitted_forecast(self):
+        self.assertEqual(self.state(12.0, 1.0), 'admitted')
+
+    def test_missing_validity_signal_stays_unknown(self):
+        self.assertEqual(self.state(None, None, 'Measurement absent or ambiguous'), 'unknown')
+        # valid=1 but no forecast value is contradictory: do not hide it.
+        self.assertEqual(self.state(None, 1.0), 'unknown')

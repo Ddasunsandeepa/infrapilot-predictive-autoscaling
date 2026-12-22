@@ -43,6 +43,16 @@ async def measurement(client, query):
         return {'value': None, 'error': str(exc) or type(exc).__name__}
 
 
+def forecast_state(result):
+    """admitted | not_admitted (service says invalid) | unknown (cannot tell)."""
+    if result['forecast_rps']['value'] is not None:
+        return 'admitted'
+    validity = result['forecast_valid']
+    if validity['error'] is None and validity['value'] == 0:
+        return 'not_admitted'
+    return 'unknown'
+
+
 @app.get('/health')
 @app.get('/ready')
 def health():
@@ -55,7 +65,16 @@ async def overview():
         values = await asyncio.gather(*(measurement(client, q) for q in QUERIES.values()))
     result = dict(zip(QUERIES, values))
     result['generated_at'] = time.time()
-    result['platform_health'] = 'degraded' if any(v['error'] for v in values) else 'available'
+    result['forecast_state'] = forecast_state(result)
+    if result['forecast_state'] == 'not_admitted':
+        # A rejected or stale forecast is an expected, explicitly signalled state:
+        # scaling uses reactive demand only. It is not a monitoring failure.
+        result['forecast_rps'] = {'value': None, 'error': 'Forecast not admitted; reactive demand only'}
+    failures = [name for name, v in result.items()
+                if isinstance(v, dict) and v.get('error')
+                and not (name == 'forecast_rps' and result['forecast_state'] == 'not_admitted')]
+    result['platform_health'] = 'degraded' if failures else 'available'
+    result['degraded_measurements'] = failures
     result['scaling_mode'] = await get_scaling_mode()
     policy = scaling_policy()
     result['capacity_policy'] = policy
@@ -66,7 +85,7 @@ async def overview():
         decision = recommend(actual, forecast, per_pod=capacity, minimum=policy['minimum_replicas'], maximum=policy['maximum_replicas'])
         result['recommendation'] = {**asdict(decision), 'per_pod_rps': capacity,
             'explanation': f'Actual demand {actual:.1f} RPS; '+
-                ('forecast unavailable; using reactive demand. ' if forecast is None else f'valid forecast {forecast:.1f} RPS. ')+
+                (f"forecast {result['forecast_state'].replace('_', ' ')}; using reactive demand only. " if forecast is None else f'valid forecast {forecast:.1f} RPS. ')+
                 f'At {policy["calibration_status"]} capacity {capacity} RPS/pod, recommend {decision.replicas} replicas within {policy["minimum_replicas"]}..{policy["maximum_replicas"]}. '+
                 'This calculation is separate from observed HPA decisions.'}
     else:
