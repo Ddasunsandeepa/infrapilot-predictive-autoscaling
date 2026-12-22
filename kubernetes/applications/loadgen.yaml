@@ -20,12 +20,14 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: loadgen
-        image: infrapilot/loadgen:0.1.0
+        image: infrapilot/loadgen:0.2.0
         imagePullPolicy: IfNotPresent
         ports:
           - name: http
             containerPort: 8000
         env:
+          - name: INFRAPILOT_LOCAL_DEMO
+            value: 'true'
           - name: LOAD_TARGET
             value: http://demo-app:8000
         securityContext:

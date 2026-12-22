@@ -28,7 +28,8 @@ class HttpIntegrationTests(unittest.TestCase):
         demo_port, load_port = port(), port()
         processes = []
         with tempfile.TemporaryDirectory() as output:
-            env = {**os.environ, 'LOAD_TARGET': f'http://127.0.0.1:{demo_port}', 'RESULTS_DIR': output}
+            env = {**os.environ, 'LOAD_TARGET': f'http://127.0.0.1:{demo_port}', 'RESULTS_DIR': output,
+                   'INFRAPILOT_LOCAL_DEMO': 'true'}
             try:
                 for module, number in [('demo', demo_port), ('loadgen', load_port)]:
                     processes.append(subprocess.Popen([sys.executable, '-m', 'uvicorn', f'infrapilot.{module}:app',
@@ -54,6 +55,10 @@ class HttpIntegrationTests(unittest.TestCase):
                 result = request(base+'/api/v1/results')
                 self.assertEqual(len(result['requests']), 20)
                 self.assertTrue(all(item['outcome']=='success' for item in result['requests']))
+                self.assertEqual(result['scheduler']['scheduled'], 20)
+                self.assertEqual(result['scheduler']['emitted'], 20)
+                self.assertGreaterEqual(result['offered_ended_at']-result['started_at'], 9.9)
+                self.assertFalse(result['scheduler']['record_limit_reached'])
             finally:
                 for process in processes:
                     process.terminate()
