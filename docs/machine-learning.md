@@ -167,3 +167,45 @@ refresh, and failure preserving the prior prediction timestamp.
 
 Implementation interfaces were checked against the official
 [scikit-learn 1.6 RandomForestRegressor API](https://scikit-learn.org/1.6/modules/generated/sklearn.ensemble.RandomForestRegressor.html).
+
+## Observed-telemetry evaluation (2026-12-22) — deployed model
+
+**Why the synthetic model was replaced.** The previous artifact trained on a
+synthetic series spanning 2.0–17.7 RPS. Benchmarks peaked at 32–48 RPS. A Random
+Forest averages training targets and cannot predict above that range, so live
+forecasts plateaued near 15 RPS. They stayed below actual demand and never
+influenced `max(actual, forecast)`. The admission guard also correctly rejected
+them as `outside_training_demand_range`.
+
+**Data.** `scripts/verification/collect_training_series.py` drove the live load
+generator through a 30-minute `periodic` profile (peak 40 RPS, 300 s cycle, seed 42,
+500 ms / 100,000-iteration requests). It then exported the offered-demand series
+Prometheus **actually scraped**, on a 10 s grid, rejecting gaps. Result: 181 regular
+samples, 4–40 RPS, committed as `config/training/observed-periodic.csv`. The
+generator emitted 38,528 of 38,706 scheduled requests (0.46% generator-late).
+
+**Method.** Unchanged: direct 3-step (30 s) horizon, chronological 60/20/20 split,
+origins purged so no training label falls in validation and no validation label
+falls in test. The model is selected on validation MAE only and evaluated once on
+test. 100 training, 33 validation and 34 test origins.
+
+| Model | Validation MAE | Test MAE | Test RMSE | Test bias |
+| --- | ---: | ---: | ---: | ---: |
+| **Random Forest (selected)** | **0.378** | 0.509 | 0.693 | +0.140 |
+| Seasonal naive, 60 samples (600 s = 2 cycles) | 1.152 | 0.029 | 0.171 | +0.029 |
+| Persistence | 6.909 | 7.176 | 7.959 | −0.941 |
+| Moving average (6) | 12.212 | 11.716 | 13.138 | −1.069 |
+
+Seasonal naive scored better on test than the selected Random Forest. Switching
+after seeing test results would leak test information, so the validation winner is
+deployed. Both are within about 0.5 RPS of a 4–40 RPS signal. The 6-sample `trend`
+feature carries 67% of Random Forest importance.
+
+**Interpretation limits.** The workload is a deterministic sine wave, so
+near-perfect predictability is expected and **says nothing about real traffic**.
+With only ~6 cycles of history the test set covers about one cycle. The point of
+this step was a model that is *in range* and *current* for the benchmark workload,
+which makes the hybrid comparison meaningful. It does not show that this model
+predicts production demand. Full metadata: `docs/assets/model-observed-evaluation.json`.
+The forecast image (0.3.0) retrains deterministically from the committed CSV at
+build time. The image's metadata reproduces test MAE 0.509.
