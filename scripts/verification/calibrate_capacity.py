@@ -32,13 +32,40 @@ def evaluate(result, requested_rps, slo_seconds=.75):
             "p95_seconds": p95, "generator_records_valid": valid, "passes": passed}
 
 
+def select_capacity(stages, headroom=.2):
+    """Choose the highest rate whose every repeat passed AND every lower tested
+    rate passed. A pass above a failing rate is reported as nonmonotonic and
+    never selected, so one lucky stage cannot inflate capacity."""
+    by_rate = {}
+    for stage in stages:
+        by_rate.setdefault(stage["requested_rps"], []).append(bool(stage["passes"]))
+    rates = sorted(by_rate)
+    rate_passes = {rate: all(by_rate[rate]) for rate in rates}
+    highest = None
+    for rate in rates:
+        if not rate_passes[rate]:
+            break
+        highest = rate
+    first_failure = next((rate for rate in rates if not rate_passes[rate]), None)
+    nonmonotonic = sorted(rate for rate in rates if first_failure is not None and rate > first_failure and rate_passes[rate])
+    return {"highest_passing_rps": highest,
+            "first_failing_rps": first_failure,
+            "capacity_per_pod": math.floor(highest*(1-headroom)) if highest else None,
+            "lower_bound_only": first_failure is None,
+            "nonmonotonic_passing_rps": nonmonotonic,
+            "per_rate": {str(rate): {"repeats": len(by_rate[rate]), "passes": sum(by_rate[rate])} for rate in rates}}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--stage-seconds", type=int, default=30)
+    parser.add_argument("--stages", type=int, nargs="+", default=[10, 25, 40, 60, 80, 100])
+    parser.add_argument("--repeats", type=int, default=1)
     args = parser.parse_args()
-    if not args.execute or not 10 <= args.stage_seconds <= 60:
-        parser.error("Use --execute and stage-seconds10..60")
+    if (not args.execute or not 10 <= args.stage_seconds <= 60 or not 1 <= args.repeats <= 5
+            or not all(1 <= rate <= 100 for rate in args.stages) or len(set(args.stages)) != len(args.stages)):
+        parser.error("Use --execute, stage-seconds10..60, repeats1..5 and unique stages1..100RPS")
     os.environ["PATH"] = str(ROOT / ".tools") + os.pathsep + os.environ["PATH"]
     assert_local()
     deployment = json.loads(kube("-n", "infrapilot", "get", "deployment", "demo-app", "-o", "json"))
@@ -57,23 +84,22 @@ def main():
     report["workload_template_sha256"] = template_hash
     write(folder / "workload.json", deployment)
     try:
-        for rps in [10, 25, 40, 60, 80, 100]:
+        report["stage_rates"], report["repeats"] = sorted(args.stages), args.repeats
+        for repeat, rps in [(r, rate) for r in range(1, args.repeats+1) for rate in sorted(args.stages)]:
             current = json.loads(kube("-n", "infrapilot", "get", "deployment", "demo-app", "-o", "json"))
             if current["spec"]["replicas"] != 1 or hashlib.sha256(json.dumps(current["spec"]["template"], sort_keys=True).encode()).hexdigest() != template_hash:
                 raise RuntimeError("Workload changed during single-pod calibration")
             profile = {"scenario": "constant", "duration": args.stage_seconds, "peak_rps": rps,
                        "seed": 42, "delay_ms": 500, "cpu_iterations": 100000}
             accepted = service("loadgen", "/api/v1/start", profile)
-            result = wait_load(folder, f"stage-{rps}", args.stage_seconds+30)
+            result = wait_load(folder, f"stage-{rps}-r{repeat}", args.stage_seconds+30)
             if accepted.get("run_id") != result.get("run_id"):
                 raise RuntimeError("Load result does not match accepted stage identity")
-            report["stages"].append(evaluate(result, rps))
+            report["stages"].append({**evaluate(result, rps), "repeat": repeat})
             write(folder / "calibration.json", report)
-        passing = [stage["requested_rps"] for stage in report["stages"] if stage["passes"]]
-        report.update(status="completed", highest_passing_rps=max(passing) if passing else None,
-                      capacity_per_pod=math.floor(max(passing)*.8) if passing else None,
-                      lower_bound_only=all(stage["passes"] for stage in report["stages"]),
-                      limitations="Single sequential run per stage; local pod/profile/image only; not a universal per-pod capacity")
+            time.sleep(5)  # let in-flight work and probes settle between stages
+        report.update(status="completed", **select_capacity(report["stages"], report["headroom_fraction"]),
+                      limitations=f"{args.repeats} sequential run(s) per stage; local pod/profile/image only; not a universal per-pod capacity")
     except BaseException as exc:
         report.update(status="failed", error=f"{type(exc).__name__}: {exc}")
         try:

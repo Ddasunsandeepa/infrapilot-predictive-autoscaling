@@ -1,7 +1,7 @@
 """Calibration acceptance cannot confuse requested rate with achieved traffic."""
 import unittest
 
-from scripts.verification.calibrate_capacity import evaluate
+from scripts.verification.calibrate_capacity import evaluate, select_capacity
 
 
 class CalibrationTests(unittest.TestCase):
@@ -34,6 +34,24 @@ class CalibrationTests(unittest.TestCase):
         result = evaluate(self.result(latency=None), 10)
         self.assertIsNone(result["p95_seconds"])
         self.assertFalse(result["passes"])
+
+
+    def test_selection_requires_every_repeat_and_every_lower_rate(self):
+        stages = [{"requested_rps": r, "passes": p} for r, p in
+                  [(12, True), (12, True), (14, True), (14, False), (16, True), (16, True)]]
+        chosen = select_capacity(stages)
+        self.assertEqual(chosen["highest_passing_rps"], 12)
+        self.assertEqual(chosen["first_failing_rps"], 14)
+        self.assertEqual(chosen["nonmonotonic_passing_rps"], [16])
+        self.assertEqual(chosen["capacity_per_pod"], 9)
+        self.assertFalse(chosen["lower_bound_only"])
+
+    def test_all_passing_is_only_a_lower_bound(self):
+        chosen = select_capacity([{"requested_rps": 10, "passes": True}, {"requested_rps": 20, "passes": True}])
+        self.assertEqual((chosen["highest_passing_rps"], chosen["capacity_per_pod"], chosen["lower_bound_only"]), (20, 16, True))
+
+    def test_no_passing_rate_selects_nothing(self):
+        self.assertIsNone(select_capacity([{"requested_rps": 10, "passes": False}])["capacity_per_pod"])
 
 
 if __name__ == "__main__":
