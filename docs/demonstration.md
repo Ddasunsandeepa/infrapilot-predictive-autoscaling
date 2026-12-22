@@ -1,34 +1,43 @@
-# Technical demonstration
+# Technical demonstration (8 minutes)
 
-Use a local laptop with the verified prerequisites. Startup can take several
-minutes for image pulls; forecasting needs around ten minutes of live history
-when the selected seasonal model is active. Prepare the cluster before presenting.
+Audience: engineers and technical reviewers. Goal: show a working, evidence-driven
+autoscaling platform, and be explicit about what it does **not** yet show.
+
+## Before the session (not on the clock, ~15 min)
 
 ```powershell
-.\scripts\setup\verify-environment.ps1
-.\scripts\deployment\start-local.ps1 -Mode reactive
-.\scripts\deployment\start-demo.ps1
+.\scripts\setup\verify-environment.ps1 -RequirePlatform
+.\scripts\deployment\start-local.ps1 -Mode hybrid -SkipBuild   # images already built
+.\scripts\verification\verify-platform.ps1
 ```
 
-The final command prints loopback port-forward commands; run the ones needed in
-separate terminals. They do not create persistent public listeners.
+Open four terminals with the loopback forwards printed by `start-demo.ps1`
+(frontend 5173, API 8000, Prometheus 9090, Grafana 3000). Let the platform run for
+at least 10 minutes so the forecaster has history. Run one periodic cycle in the
+background so the charts have data:
 
-1. Show `docs/architecture.md` and explain provisioning versus pod scaling.
-2. Show `kubectl --context kind-infrapilot get nodes` and
-   `kubectl --context kind-infrapilot -n infrapilot get pods,hpa,scaledobjects`.
-3. Open the frontend through localhost:5173 and Grafana through localhost:3000
-   after starting the documented forwards. Unknown measurements mean unavailable.
-4. Start a synthetic spike through the experiment command in `docs/experiments.md`.
-   Watch offered demand and replicas. Record what actually changes.
-5. Show `/api/v1/models/active` and `/api/v1/model/evaluation` on the platform API.
-   Explain that Random Forest was trained, but the selector may prefer a baseline.
-6. Switch to hybrid using `set-scaling-mode.ps1 -Mode hybrid` once the forecast
-   service is ready. Repeat the identical scenario. Show forecast freshness and
-   the actual HPA state, separately from the API's policy recommendation.
-7. Show recovery and explain stabilization, finite capacity, forecasting errors,
-   and differences between this short smoke test and a repeated benchmark.
-8. Show Terraform modules and CI definitions as code. Azure has not been deployed.
+```powershell
+.\.tools\kubectl.exe --context kind-infrapilot -n infrapilot exec deploy/loadgen -- python -c "import urllib.request,json;print(urllib.request.urlopen(urllib.request.Request('http://localhost:8000/api/v1/start',data=json.dumps({'scenario':'periodic','duration':900,'peak_rps':40,'period_seconds':300,'delay_ms':500,'cpu_iterations':100000}).encode(),headers={'Content-Type':'application/json'})).read().decode())"
+```
 
-Only present measured comparisons recorded in the implementation status/report.
-If cluster execution was blocked, present the tested local services and training
-results and explicitly state that Kubernetes scaling remains unverified.
+## Script
+
+| Time | Show | Say |
+| --- | --- | --- |
+| 0:00–1:00 | `docs/architecture.md` Phase 2 diagram | Terraform provisions Azure (validated, **not deployed**). Locally, KEDA scales a workload on actual demand **and** a forecast, taking the higher. Everything is read-only except the local load driver. |
+| 1:00–2:00 | Dashboard → Overview | Live offered demand, ready vs desired replicas, health badge. The recommendation text shows the calculation: demand ÷ **17 RPS/pod (measured)**, bounded 1..6. |
+| 2:00–3:00 | Dashboard → Predictive analytics | *Live forecast decision*: model in use vs validation winner, admission reason in plain words, freshness. Rejected forecasts fall back to reactive scaling. |
+| 3:00–4:00 | Dashboard → Autoscaling | Actual vs forecast demand and desired vs ready replicas over time. Point at a ramp: when the forecast leads, hybrid requests capacity earlier. |
+| 4:00–5:00 | `docs/assets/calibration-20261222.json` | Capacity was measured: two runs at each of 8 rates; 22 RPS passed, 25 failed; 20% headroom → 17. The earlier value of 8 was coarse and is superseded. |
+| 5:00–6:30 | `docs/phase2-benchmarks.md` results | Controlled comparison: seeded identical load, shuffled order, isolated forecast history, exact windows. Show the measured table **including where hybrid did not help**. |
+| 6:30–7:30 | `docs/phase2-failures.md` | Six injected faults. Highlights: liveness probes were killing busy pods (fixed: 0 restarts after); monitoring outage freezes scaling for about a minute; an unforecastable spike shed 29% of requests during reactive lag. |
+| 7:30–8:00 | Dashboard → Infrastructure / Events; `docs/security.md` | Real inventory through a get/list-only token. Security status: 0 critical; frontend 0 high; 53 unfixed Debian advisories documented with compensating controls. Close on the AKS readiness checklist in `docs/infrastructure.md`. |
+
+## Rules for the presenter
+
+- Only quote numbers that appear in the docs above; each traces to raw evidence in
+  `results/`.
+- Do not claim cost savings, production readiness or Azure deployment.
+- If the forecast shows *Not used*, that is a legitimate state: explain the reason
+  shown rather than restarting anything.
+- If a forward drops, rerun it; the dashboard shows *Unknown* rather than stale values.

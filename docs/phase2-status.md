@@ -41,3 +41,43 @@ minus 20% headroom. This coarse, single-run calibration is conservative and
 specific to the captured image, resource limits, laptop and workload profile.
 It is not a global throughput maximum. Raw evidence:
 `results/calibration-20261221T024835Z/`, including the captured Deployment template.
+
+## Continuation — 2026-12-22
+
+Independent re-verification before changes: the running 0.2.0 images matched the
+working-tree source by SHA-256 of every service module. 68 Python tests, 6 frontend
+tests, the frontend build, three Terraform validations and the three cloud-safety
+contract checks passed. The uncommitted Phase 2 work was committed in five
+reviewed groups on branch `phase2-hardening` (history not rewritten).
+
+| Area | Evidence | Outcome |
+| --- | --- | --- |
+| Earlier benchmark `phase2-20261221T030042Z` | 8 trials summarised; see `phase2-benchmarks.md` | Hybrid ≡ reactive; root cause: synthetic model out of range |
+| Failure scenarios | 6 cases + 2 reruns; `phase2-failures.md` | Liveness restarts under load found and fixed (0 restarts after) |
+| KEDA fallback | Monitoring-outage run | `currentReplicasIfHigher`; delayed engagement documented |
+| Capacity | `calibration-20261222T091757Z`, 8 rates × 2 runs | 22 RPS pass, 25 fail → **17 RPS/pod** (was 8) |
+| Forecast model | 30 min observed telemetry; chronological comparison | RF selected on validation; deployed without override (forecast 0.3.0) |
+| API | Overview health | Rejected forecast no longer reported as `degraded` |
+| Dashboard | Live data review | Misleading "selected model" label fixed; decision explanations, loading state, shortfall alert |
+| Containers | Trivy with verified fresh DB | Frontend 9 HIGH → 0; Python images 53 HIGH, none fixable; CI gate now blocks on fixable findings |
+| IaC | First local Checkov run | 24/17 → 32/13 after zero-cost fixes; remainder documented |
+| Scanner integrity | Truncated DB produced false zero findings | Scan script now verifies DB before scanning |
+| CI workflows locally | kubeconform, helm lint ×3, npm audit, Checkov, Trivy gate, Python/frontend suites | All pass except intended Checkov decisions |
+
+Superseded: the 8 RPS/pod calibration and the synthetic-trained forecaster. Their
+raw evidence is kept; results obtained with them are not comparable with later runs.
+
+### Benchmark interrupted by laptop standby (recorded, not hidden)
+
+Run `phase2-20261222T100204Z` completed `reactive-r1`, `hybrid-r1` and `cpu-r1`.
+Windows then entered Modern Standby on idle timeout (Kernel-Power 506 at
+10:33:44 UTC, exit 507 at 11:15:17 UTC). The cluster froze during `fixed-r1`'s
+warmup; the runner timed out and failed safe (load stopped, forecast-history
+boundary restored, cluster healthy afterwards). `cpu-r1` overlapped standby entry
+but its generator shows no freeze (max scheduling lag 0.057 s, 0 late). For uniform
+conditions the full comparison was **rerun** as `phase2-20261222T111749Z` under a
+process-scoped keep-awake request. The partial run is retained as a pilot and is
+not mixed into the reported means. Earlier standby periods (30 s at 09:30 and 25 s
+at 09:42 UTC) overlapped telemetry collection. The collection's generator max lag
+was 0.93 s and the exported Prometheus grid was contiguous, so that data was not
+affected. `run-experiment.ps1` now holds the same keep-awake request.
