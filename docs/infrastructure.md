@@ -91,3 +91,22 @@ No currency estimate or cloud deployment success is implied by validation.
 The current POC uses a configurable fixed system node count; additional pools,
 node autoscaling, production network policy and upgrade operations are future
 hardening work.
+
+## Platform changes required before running on AKS
+
+Validated Terraform alone does not make the local platform cloud-ready. These local
+shortcuts must be replaced; none has been exercised on Azure.
+
+| Local today | Required on AKS |
+| --- | --- |
+| Images built locally and `kind load`ed | Push to a private registry (e.g. ACR), pull by digest; sign and scan in CI |
+| `metrics-server --kubelet-insecure-tls` | Remove the flag; AKS ships metrics-server with verified kubelet TLS |
+| Prometheus without persistence, 6 h retention | Persistent volume or Azure Managed Prometheus; the forecaster needs continuous history and loses it on restart |
+| `allow-node-proxy*` NetworkPolicies for the kind node CIDR | Delete; operate through private cluster access instead of service proxying. Keep the rest of `kubernetes/security/network-policies.yaml` (Azure network policy is enabled in the module) |
+| Capacity 17 RPS/pod measured on a laptop pod with 500m CPU | **Recalibrate on the target node SKU** with `calibrate_capacity.py`; KEDA thresholds come from `config/scaling-policy.json` |
+| Forecast model trained on locally collected synthetic-periodic telemetry | Collect representative production-like demand; retrain and re-evaluate chronologically before enabling the forecast trigger |
+| Loopback port-forwards for UI/API/Grafana | Authenticated ingress with TLS and Entra ID, or keep private access only |
+| Grafana admin password in a Kubernetes Secret | Entra ID SSO; Secrets backed by Key Vault (CSI) if still needed |
+| Single system node pool, fixed node count | User node pool for workloads; cluster autoscaler so pod scale-out can obtain nodes (KEDA scales pods, not nodes) |
+| Load generator with start/stop controls (`INFRAPILOT_LOCAL_DEMO=true`) | Do not deploy, or deploy with controls disabled |
+| KEDA fallback and HPA behaviour observed only on kind | Repeat the failure scenarios in `docs/phase2-failures.md` on AKS; add alerts on HPA `ScalingActive=False` and on desired > ready replicas |
