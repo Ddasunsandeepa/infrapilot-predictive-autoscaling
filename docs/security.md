@@ -78,3 +78,48 @@ Checkov checks; Checkov has not been executed locally. No findings are suppresse
 Official version references: [Python image tags](https://hub.docker.com/_/python),
 [FastAPI releases](https://pypi.org/project/fastapi/), and
 [Starlette 1.10.0](https://pypi.org/project/starlette/1.10.0/).
+
+## Phase 2 rescan (2026-12-22)
+
+Trivy 0.59.1 with a freshly downloaded vulnerability database (`UpdatedAt`
+2026-12-22T07:12Z), HIGH and CRITICAL only. Raw JSON: ignored
+`results/security/*-20261222.json`.
+
+| Image | Critical | High | Fix available | Notes |
+| --- | ---: | ---: | ---: | --- |
+| api 0.2.1, forecast 0.2.0, loadgen 0.2.0 | 0 | 53 | 0 | Same Debian trixie base; 16 advisory IDs |
+| demo 0.1.0 | 0 | 53 | 0 | Older base layer; left unchanged as the calibration/benchmark target |
+| frontend 0.2.0 | 0 | 9 | 9 | BusyBox `r31` |
+| **frontend 0.2.1+** | **0** | **0** | — | BusyBox upgraded to `r35` |
+
+**Frontend remediation.** No upstream nginx Alpine image ships the fixed BusyBox yet.
+The build network intercepts TLS, so `apk` rejects the Alpine HTTPS mirrors. The
+Dockerfile fetches the upgrade over HTTP for that one step. Alpine signs every
+package index and `apk` verifies it against the keys bundled in the image
+(`--allow-untrusted` is never used, and a test enforces this), so the integrity
+guarantee comes from signatures, as with Debian apt. The image keeps its original
+HTTPS repository file. The proper fix is to trust the organisation's TLS
+inspection CA in the build environment.
+
+**Unfixed Debian advisories (no fixed package published).** CVE-2025-69720 (ncurses),
+CVE-2026-119373/119374/119379/119586/154739/154740 (libsqlite3), CVE-2026-146838
+(glibc), CVE-2026-16742 (libsystemd/libudev), CVE-2026-54369 (libacl),
+CVE-2026-76642/78408/78409/78410 (util-linux), CVE-2026-91094 (dpkg),
+CVE-2026-9538 (perl-base). The services do not invoke sqlite, ncurses, util-linux,
+perl or dpkg at runtime.
+
+Compensating controls already in place (verified in manifests and tests): non-root
+UID, `readOnlyRootFilesystem`, all capabilities dropped, no privilege escalation,
+`RuntimeDefault` seccomp, restricted Pod Security admission on the namespace,
+ClusterIP-only services reached through loopback port-forwards, and no service
+account token except the platform API's short-lived projected, get/list-only
+observer token. Recommended next step: move Python services to a minimal or
+distroless runtime base, which removes most of these packages entirely, and
+re-run the benchmark because that changes the measured image.
+
+**Scanner integrity incident.** An interrupted database download left a 16 KB
+`trivy.db`. Scans against it returned **zero findings** for images that have known
+vulnerabilities. The false clean result was caught because the frontend's BusyBox
+version had not changed. Treat a sudden drop to zero as suspect. Check the DB size
+and `metadata.json` before accepting results; CI should fail if the DB is missing
+or implausibly small.
