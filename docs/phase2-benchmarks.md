@@ -172,3 +172,118 @@ The reactive r2 p95 of 765 ms is a single outlier, so two repetitions cannot
 separate it from noise. **No mode showed a measurable latency or reliability
 advantage on this profile, and the forecast provided no benefit.** This run is not
 comparable with later runs: capacity, probe settings and pod template differ.
+
+## Final results: run `phase2-20261225T054001Z` (17 RPS/pod, periodic profile)
+
+**This is the reference comparison for Phase 2.** Raw evidence is in ignored
+`results/phase2-20261225T054001Z/`, and the tracked copy of the summary is
+[assets/phase2-experiment-summary.json](assets/phase2-experiment-summary.json)
+with the chart [assets/phase2-comparison.png](assets/phase2-comparison.png). The same
+summary is published to the dashboard's Experiments view.
+
+### Protocol
+
+- Four modes × two repetitions, reproducibly shuffled order
+  (reactive, hybrid, cpu, fixed | cpu, fixed, reactive, hybrid).
+- Seeded `periodic` scenario: 4–40 RPS, 300 s cycle, 300 s measured load, 60 s
+  recovery, giving a 360 s window per trial. Each trial had 6,454 scheduled requests.
+  The demo workload profile was 500 ms delay and 100,000 CPU iterations.
+- Each trial was preceded by a 300 s seeded prelude at exactly two ready replicas,
+  with temporary autoscaler bounds of 2..2. The main bounds (1..6) were restored as
+  the measured load started.
+- Capacity: 17 RPS/pod from `calibration-20261222T091757Z` (22 RPS passed both
+  repeats and 25 failed both; 20 % headroom). The KEDA thresholds match.
+- Forecast model `20261222T100045493805Z` (Random Forest, observed telemetry, 30 s
+  horizon), with an isolated forecast-history boundary per trial.
+- NetworkPolicies were enforced throughout; the laptop was on AC power with a
+  keep-awake request, and no standby or clock-change events occurred during the run.
+
+### Validity checks (all eight trials passed)
+
+| Check | Result |
+| --- | --- |
+| Generator emission / scheduled | 1.00 in every trial; 0 late, 0 saturated, 0 cancelled; max scheduling lag 5–160 ms |
+| Records complete, no record limit | Yes, all trials |
+| Prometheus coverage of window (replicas, CPU, memory) | 100 % in all trials (5 s grid) |
+| Measurement window | 360.0 s in all trials, from generator timestamps |
+| Workload pod template | One SHA-256 (`4dfec74f…`) across all trials, equal to the calibration template |
+| Forecast-history isolation | 8 distinct boundaries; same model version in all trials |
+| `comparison_eligible` | True for 8/8 |
+
+### Results (mean of two repetitions, range in brackets)
+
+| Mode | Failed requests (of 12,908) | p95 ms | p99 ms | Pod-hours | Ready capacity < demand, s | Longest shortage, s | Unserved demand at capacity, request-s | Replica-hours above need |
+| --- | ---: | --- | --- | --- | --- | --- | --- | --- |
+| Fixed (2 pods) | 0 | 596 (574–618) | 765 (667–864) | 0.200 (0.200–0.200) | 75 (75–75) | 75 | 270 | 0.053 |
+| CPU HPA | 0 | **546** (545–546) | **606** (600–612) | 0.532 (0.523–0.540) | **0** | 0 | 0 | 0.349 |
+| Reactive KEDA | 32 (0 / 32) | 611 (568–653) | 1379 (638–2121) | 0.206 (0.204–0.208) | 30 (30–30) | 20 | 82 (70–95) | 0.044 |
+| Hybrid KEDA | 0 | 685 (590–781) | 891 (752–1031) | **0.202** (0.195–0.208) | 28 (25–30) | 18 (15–20) | 72 (70–75) | **0.038** |
+
+Shortage, unserved demand and excess are computed against the *calibrated*
+capacity: ready replicas × 17 RPS is compared with offered demand on the 5 s grid.
+Because 17 already includes 20 % headroom, a "shortage" by this measure is not an
+SLO breach. Fixed mode shows this: it spent 75 s per trial below calibrated
+capacity at the 40 RPS peak (20 RPS/pod), yet served every request.
+
+**Forecast accuracy (raw predictions at their target time, all modes).**
+MAE 2.9–3.9 RPS, RMSE 7.1–8.4 RPS, bias +2.7 to +2.9 RPS (over-prediction), 23–24
+evaluable pairs per trial. The forecast service runs in every mode, but only
+hybrid uses it for scaling.
+
+### Interpretation, including negative results
+
+1. **Hybrid did not measurably outperform reactive.** Its shortage was 28 s
+   against 30 s, about one 5 s sample, and pod-hours were −1.9 %. Both differences
+   are within the noise of two repetitions. Its mean p95 was *worse* (685 vs 611 ms),
+   and hybrid-r1's p95 of 781 ms exceeded the 750 ms SLO used for calibration,
+   with 0 failures. Reactive-r2 had 32 failures (31 HTTP errors and 1 network
+   error), all in the 45–75 s window while the third pod was starting. None of
+   these latency or failure differences is consistent across repetitions, so none
+   is attributed to the mode.
+2. **Why the forecast changed so little (measured).**
+   - On the first ramp the admitted forecast led actual demand by 3–8 RPS. For
+     example at t+15 s: forecast 30.5, actual 26.0. But with 2 replicas the forecast
+     must exceed 2 × 17 × 1.1 = 37.4 RPS before the HPA's default 10 % tolerance
+     allows a scale-up. In the 15 s-spaced samples inspected, the forecast crossed
+     that threshold at most one sample before actual demand did. Desired replicas
+     reached 3 by the t+60 s sample in both modes.
+   - On the second ramp the forecast was **rejected** by the `excessive_uplift`
+     guard: it predicted 19–22 RPS while the 60 s mean was 5–7 RPS, beyond the
+     3× limit. That is the moment a forecast would help most. During the smooth
+     decline into the trough, `abrupt_demand_recovery` also rejected forecasts.
+     Replaying `admission.admit()` on the recorded series reproduced every recorded
+     rejection in hybrid-r1.
+   - With a 30 s horizon, a 15 s forecast refresh, input lag and a 15 s HPA sync,
+     the effective lead is short. It shortened the ramp shortage by at most one
+     5 s sample (25–30 s in hybrid against 30 s in reactive).
+3. **CPU HPA had the best latency and zero shortage, at 2.6× the pod-hours.**
+   It scaled to 6 replicas in every trial, because CPU utilisation from the
+   CPU-heavy profile crossed its target long before request capacity ran out.
+   That trade-off depends on the CPU target. It is not evidence that CPU scaling
+   is better in general.
+4. **Fixed 2 pods was cheapest (0.200 pod-hours) and served all requests.** It
+   used 20 RPS/pod at the peak, which is inside the 22 RPS calibration pass. On
+   this short profile, autoscaling bought scale-*down* during troughs (reactive
+   and hybrid fell to 1 replica) but not lower total cost than fixed at 2.
+5. Two repetitions establish no statistical significance. This is one local
+   laptop, one workload profile and one synthetic periodic shape.
+
+**Conclusion.** The predictive path works end-to-end: forecasts are generated,
+evaluated, admitted or rejected with explicit reasons, and consumed by KEDA.
+On this profile it produced **no measurable benefit** over reactive KEDA. Three
+changes could let a forecast help: a longer horizon matched to pod start-up,
+uplift limits tuned on validation data rather than fixed at 3×, and workloads
+with slower scale-up. Each would need its own controlled evaluation.
+
+### Earlier and interrupted runs (pilot evidence, excluded from the comparison above)
+
+| Run | Status | Reason excluded |
+| --- | --- | --- |
+| `phase2-20261221T030042Z` | Complete | 8 RPS/pod capacity, synthetic-trained model, older probes (see section above) |
+| `phase2-20261222T100204Z` | 3 of 8 trials | Laptop Modern Standby (idle timeout) froze the cluster during `fixed-r1` warmup |
+| `phase2-20261222T111749Z` | 1 of 8 trials | Lid closed at 17:00 local; Windows forced standby ("battery drain budget exceeded"), which a keep-awake request cannot prevent. `hybrid-r1` warmup timed out; the runner restored bounds and history |
+
+The completed pilot trials agree with the final run. For example, reactive-r1 of
+`111749Z` recorded 6,454 requests, 0 failures, p95 568 ms and 0.191 pod-hours.
+Their raw evidence is kept in `results/` but is not averaged with the final run.
+Long benchmarks require AC power and the lid open.
