@@ -240,6 +240,21 @@ class ConfigurationTests(unittest.TestCase):
                                 "Busy pods must not be restarted within a short spike")
         self.assertGreaterEqual(readiness["timeoutSeconds"], 3)
 
+    def test_namespace_ingress_is_default_deny_and_applied_at_startup(self):
+        policies = documents("kubernetes/security/network-policies.yaml")
+        deny = next(p for p in policies if p["metadata"]["name"] == "default-deny-ingress")
+        self.assertEqual(deny["spec"]["podSelector"], {})
+        self.assertEqual(deny["spec"]["policyTypes"], ["Ingress"])
+        self.assertNotIn("ingress", deny["spec"])
+        # Only the kind-specific node-proxy exceptions may use ipBlock, and they are labelled as such.
+        for policy in policies:
+            uses_ip_block = any("ipBlock" in peer for rule in policy["spec"].get("ingress", []) for peer in rule["from"])
+            if uses_ip_block:
+                self.assertEqual(policy["metadata"].get("labels", {}).get("infrapilot.ai/environment"), "local-kind")
+        startup = (ROOT / "scripts/deployment/start-local.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("kubernetes/security/network-policies.yaml", startup)
+        self.assertIn("verify_network_policies.py", startup)
+
 
 if __name__ == "__main__":
     unittest.main()

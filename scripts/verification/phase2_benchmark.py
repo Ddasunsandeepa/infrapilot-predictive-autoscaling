@@ -62,11 +62,13 @@ def service(name, endpoint, body=None):
         raise ValueError("Service outside local allowlist")
     if body is None:
         return json.loads(kube("get", "--raw", f"/api/v1/namespaces/infrapilot/services/{name}:8000/proxy{endpoint}"))
+    # Exec inside the target pod and call it over loopback: a hairpin through its own
+    # Service is subject to the namespace's ingress NetworkPolicies and is denied.
     payload = base64.b64encode(json.dumps(body).encode()).decode()
     code = (f"import base64,urllib.request; data=base64.b64decode('{payload}'); "
-            f"print(urllib.request.urlopen(urllib.request.Request('http://{name}:8000{endpoint}',"
+            f"print(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000{endpoint}',"
             "data=data,headers={'Content-Type':'application/json'}),timeout=10).read().decode())")
-    return json.loads(kube("-n", "infrapilot", "exec", "deployment/loadgen", "--", "python", "-c", code))
+    return json.loads(kube("-n", "infrapilot", "exec", f"deployment/{name}", "--", "python", "-c", code))
 
 
 def assert_local():

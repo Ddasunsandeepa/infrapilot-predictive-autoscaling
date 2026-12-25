@@ -1,0 +1,109 @@
+# Ingress allow-list for the infrapilot namespace. Everything not listed is denied.
+# Egress is not restricted here (DNS, Kubernetes API and kubelet scraping are needed).
+# kubectl port-forward traffic arrives inside the pod's own network namespace and
+# is not subject to NetworkPolicy. API-server service-proxy traffic (used by the
+# verification scripts) originates from the node: allow-node-proxy below is
+# environment-specific (kind node network) and must be replaced for AKS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress, namespace: infrapilot}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: demo-app-ingress, namespace: infrapilot}
+spec:
+  podSelector: {matchLabels: {app: demo-app}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: loadgen}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: prometheus, app.kubernetes.io/component: server}}
+      ports: [{port: 8000, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: loadgen-ingress, namespace: infrapilot}
+spec:
+  podSelector: {matchLabels: {app: loadgen}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: prometheus, app.kubernetes.io/component: server}}
+      ports: [{port: 8000, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: forecast-service-ingress, namespace: infrapilot}
+spec:
+  podSelector: {matchLabels: {app: forecast-service}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: prometheus, app.kubernetes.io/component: server}}
+        - podSelector: {matchLabels: {app: platform-api}}
+      ports: [{port: 8000, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: platform-api-ingress, namespace: infrapilot}
+spec:
+  podSelector: {matchLabels: {app: platform-api}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: frontend}}
+      ports: [{port: 8000, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-ingress, namespace: infrapilot}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: prometheus, app.kubernetes.io/component: server}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: forecast-service}}
+        - podSelector: {matchLabels: {app: platform-api}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: grafana}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: keda}}
+      ports: [{port: 9090, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: kube-state-metrics-ingress, namespace: infrapilot}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: kube-state-metrics}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: prometheus, app.kubernetes.io/component: server}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+# Local kind only: the API server (host network on the kind node) proxies
+# verification requests to these services. Replace for AKS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-node-proxy, namespace: infrapilot, labels: {infrapilot.ai/environment: local-kind}}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [loadgen, forecast-service, platform-api]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: {cidr: 172.18.0.0/16}
+      ports: [{port: 8000, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-node-proxy-prometheus, namespace: infrapilot, labels: {infrapilot.ai/environment: local-kind}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: prometheus, app.kubernetes.io/component: server}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: {cidr: 172.18.0.0/16}
+      ports: [{port: 9090, protocol: TCP}]

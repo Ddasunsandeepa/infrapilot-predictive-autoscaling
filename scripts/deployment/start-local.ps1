@@ -27,6 +27,8 @@ try {
     Invoke-Checked helm @('upgrade', '--install', 'keda', 'kedacore/keda', '--version', '2.18.1', '--kube-context', $LocalContext, '-n', 'keda', '--create-namespace', '-f', 'helm/keda/values.yaml', '--wait', '--timeout', '5m')
     Invoke-Checked helm @('upgrade', '--install', 'metrics-server', 'metrics-server/metrics-server', '--version', '3.12.2', '--kube-context', $LocalContext, '-n', 'kube-system', '-f', 'helm/metrics-server/values.yaml', '--wait', '--timeout', '5m')
     Invoke-Checked kubectl @('--context', $LocalContext, 'apply', '-f', 'kubernetes/security/observer-rbac.yaml')
+    # Namespace ingress allow-list (kindnet enforces NetworkPolicy; see docs/security.md).
+    Invoke-Checked kubectl @('--context', $LocalContext, 'apply', '-f', 'kubernetes/security/network-policies.yaml')
     & "$PSScriptRoot/publish-reports.ps1"
     Invoke-Checked kubectl @('--context', $LocalContext, 'apply', '-f', 'kubernetes/applications/')
     if (-not $SkipBuild) {
@@ -36,5 +38,8 @@ try {
     }
     & "$PSScriptRoot/set-scaling-mode.ps1" -Mode $Mode
     & "$RepoRoot/scripts/verification/verify-platform.ps1"
+    $python = Join-Path $RepoRoot '.venv/Scripts/python.exe'
+    if (Test-Path -LiteralPath $python) { Invoke-Checked $python @('scripts/verification/verify_network_policies.py') }
+    else { Write-Warning 'Project .venv not found: NetworkPolicy enforcement was not verified.' }
     Write-Host 'Use scripts/deployment/start-demo.ps1 to print local access commands.'
 } finally { Pop-Location }

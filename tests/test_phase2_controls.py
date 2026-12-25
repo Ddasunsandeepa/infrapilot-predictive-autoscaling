@@ -22,6 +22,16 @@ class ControlTests(unittest.TestCase):
                 runner.service("unrelated-service", "/api/v1/start", {})
             call.assert_not_called()
 
+    def test_control_requests_use_target_pod_loopback(self):
+        # A hairpin through the target's own Service is denied by the ingress NetworkPolicies.
+        with patch.object(runner, "kube", return_value='{"run_id": "x"}') as call:
+            runner.service("loadgen", "/api/v1/start", {"duration": 1})
+            args = call.call_args.args
+            self.assertIn("deployment/loadgen", args)
+            code = args[args.index("-c")+1]
+            self.assertIn("http://127.0.0.1:8000/api/v1/start", code)
+            self.assertNotIn("http://loadgen:8000", code)
+
     def test_original_bounds_restore_only_saved_object_uid(self):
         with tempfile.TemporaryDirectory() as temporary:
             saved = {"resource": "scaledobject", "name": "demo-autoscaler", "uid": "saved-uid",
