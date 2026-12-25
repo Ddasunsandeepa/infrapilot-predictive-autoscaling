@@ -156,3 +156,104 @@ HIGH/CRITICAL findings without blocking and (2) **blocks on findings with a
 published fix** (`--ignore-unfixed --exit-code 1`). Verified locally: all five
 current images pass the blocking step, and the old frontend 0.2.0 fails it (9
 fixable BusyBox findings). Unfixed advisories remain listed above for review.
+
+## Namespace ingress NetworkPolicies (applied 2026-12-25)
+
+`kubernetes/security/network-policies.yaml` sets default-deny ingress for the
+`infrapilot` namespace and allows only the observed data paths:
+
+| Destination | Allowed sources |
+| --- | --- |
+| demo-app :8000 | loadgen, Prometheus |
+| loadgen :8000 | Prometheus |
+| forecast-service :8000 | Prometheus, platform-api |
+| platform-api :8000 | frontend |
+| prometheus-server :9090 | forecast-service, platform-api, Grafana, `keda` namespace |
+| kube-state-metrics :8080 | Prometheus |
+| loadgen, forecast-service, platform-api :8000 and Prometheus :9090 | kind node network `172.18.0.0/16` (API-server service proxy; labelled `local-kind`; **replace on AKS**) |
+
+Egress is not restricted (DNS, Kubernetes API and kubelet metrics are needed).
+`kubectl port-forward` traffic enters the pod's own network namespace and is not
+subject to NetworkPolicy, so local browser access is unaffected. `start-local.ps1`
+applies the policies and runs `scripts/verification/verify_network_policies.py`.
+
+**Verification method.** The verifier execs real connection attempts inside the
+source pods: five paths must be open, five must be blocked, and three API-server
+proxy paths must work. *Before* the policies were applied, all five deny checks
+reported OPEN, which shows the test can tell the two states apart. *After* applying them:
+13/13 passed, all Prometheus targets stayed up, both KEDA external metrics
+resolved, and the dashboard and Grafana responded.
+
+**Defect found by enforcement.** The benchmark tooling started load by calling
+`http://loadgen:8000` from inside the loadgen pod, a hairpin through its own
+Service, which the policies correctly deny. Control calls now exec in the target
+pod and use loopback (`127.0.0.1`), with a regression test.
+
+**Cost.** An A/B run (fixed 3 replicas, 2 min periodic load to 40 RPS) succeeded
+on 2584/2584 requests both with and without the policies (p95 707 ms vs 783 ms, within
+run-to-run noise). No measurable overhead at this rate.
+
+**Local enforcement limitation (kindnet).** kindnet `v20250512` enforces policy in
+userspace via an nfqueue with `flags bypass`. Shortly after the first apply,
+kindnet logged `netlink receive: recvmsg: no buffer space available`. For a few
+minutes, *allowed* frontend→API connections timed out; then *all* denied paths
+became OPEN (fail-open). Restarting the kindnet DaemonSet restored correct
+enforcement, which then held under load and through the final benchmark (see
+re-verification below). Consequences: kind demonstrates policy *intent* and lets
+the allow-list be tested, but it is not an enforcement guarantee. Production
+must use an enforcing CNI with fail-closed behaviour (Azure CNI with Cilium or
+Azure Network Policy Manager on AKS) and alert on policy-agent health.
+
+**Re-verification after the final benchmark (2026-12-25 07:11 UTC).** 13/13 checks
+passed, and kindnet logged no errors during the 90-minute benchmark. Both KEDA
+scalers reported `Happy` with 0 failures.
+
+## Final release scan (2026-12-25), based on the older verified database
+
+**Database:** Trivy 0.59.1, vulnerability DB schema v2, `UpdatedAt`
+**2026-12-22T07:12:42Z** (downloaded 2026-12-22T08:51Z, 1.96 GB, SHA-identical to the
+copy verified on 2026-12-22). Two attempts to download a newer DB on 2026-12-25
+failed on the network: `unexpected EOF`, then `context deadline exceeded`.
+**These results do not include advisories published after 2026-12-22 07:12 UTC.**
+The failed download also removed the cache's `metadata.json`; it was restored from
+the verified copy before scanning. Rescan with a current DB before any release
+beyond this POC.
+
+| Image (deployed) | OS | Critical | High | With published fix |
+| --- | --- | ---: | ---: | ---: |
+| demo 0.1.0 | Debian 13.8 | 0 | 53 | 0 |
+| forecast 0.3.0 | Debian 13.8 | 0 | 53 | 0 |
+| api 0.2.2 | Debian 13.8 | 0 | 53 | 0 |
+| loadgen 0.2.0 | Debian 13.8 | 0 | 53 | 0 |
+| frontend 0.2.2 | Alpine 3.24.4 | 0 | 0 | 0 |
+
+The 53 HIGH matches per Python image are the same 16 unfixed Debian advisory IDs
+listed above. `npm audit` reported 0 vulnerabilities for the full frontend
+dependency graph. The CI blocking gate, which fails on fixable findings, passes for all
+deployed images. **This is not a clean security assessment:** 212 HIGH package matches
+remain across four images, Checkov reports 13 recorded exceptions, and no
+penetration test, threat model or dynamic testing has been performed.
+
+`api` was rebuilt as 0.2.2 on 2026-12-25 with no code change. The 0.2.1 image had
+been built before the capacity recalibration and embedded the superseded
+8 RPS/pod policy, which the dashboard displayed. `verify-platform.ps1` now fails
+if the running API's capacity differs from `config/scaling-policy.json`.
+
+## Production security requirements (not met by this POC)
+
+- Enforcing, fail-closed CNI policy engine (e.g. Azure CNI powered by Cilium) with
+  egress policies and policy-agent health alerting. Replace the `local-kind`
+  node-proxy policies.
+- Authenticated ingress with TLS and Entra ID; no port-forward access.
+- Minimal or distroless Python base images to remove the unfixed Debian packages,
+  followed by a re-calibration because the measured image changes.
+- Private registry, image signing and verification at admission (e.g. Ratify or
+  Azure Policy), and SBOM publication.
+- Trust the organisation's TLS-inspection CA in the build environment, so the
+  frontend's HTTP-with-signature `apk` workaround can be removed.
+- Resolve or formally accept the 13 Checkov exceptions (CMK and disk encryption
+  sets, host encryption, private endpoint for state, Standard SKU, user node pool,
+  storage logging and replication).
+- Scheduled rescans with a current DB; CI must fail when the DB is stale or invalid.
+- Threat model, secrets management through Key Vault and workload identity,
+  audit logging to Log Analytics, backup and restore, and a security review.

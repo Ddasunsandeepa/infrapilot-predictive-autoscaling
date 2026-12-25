@@ -81,3 +81,33 @@ not mixed into the reported means. Earlier standby periods (30 s at 09:30 and 25
 at 09:42 UTC) overlapped telemetry collection. The collection's generator max lag
 was 0.93 s and the exported Prometheus grid was contiguous, so that data was not
 affected. `run-experiment.ps1` now holds the same keep-awake request.
+
+### Second interrupted run and final benchmark (2026-12-22 to 2026-12-25)
+
+Run `phase2-20261222T111749Z` completed `reactive-r1`; during `hybrid-r1` warmup the
+lid was closed (Kernel-Power 506, reason *Lid*, 17:00:41 local). Windows then forced
+standby (*Austerity Battery Drain Budget Exceeded*) until 18:50. The runner timed out
+and failed safe. The process keep-awake request cannot override lid or battery
+policy, so long runs now require AC power and an open lid.
+
+Final run `phase2-20261225T054001Z` (05:40–07:10 UTC, on AC, NetworkPolicies
+enforced): **8/8 trials completed and comparison-eligible**, with no standby or
+clock-change events. Results and analysis are in `phase2-benchmarks.md`.
+
+## Final validation (2026-12-25)
+
+| Area | Evidence | Outcome |
+| --- | --- | --- |
+| Benchmark | `phase2-20261225T054001Z`, 8 valid trials | Hybrid ≈ reactive (no measurable benefit); CPU HPA best latency at 2.6× pod-hours; fixed cheapest |
+| Forecast | Offline replay of admission on recorded series | Rejections explained (`excessive_uplift` on ramps; `abrupt_demand_recovery` in decline) |
+| NetworkPolicies | `verify_network_policies.py` | Deny checks OPEN without policies; 13/13 after apply, after benchmark and after startup |
+| NetworkPolicy cost | A/B, 3 fixed pods, 2 min to 40 RPS | 2584/2584 succeeded both ways; no measurable overhead |
+| kindnet | Logs and behaviour | Failed open once after netlink overflow; restart fixed; documented limitation |
+| Benchmark tooling | Enforcement test | Service-hairpin control path blocked; changed to pod loopback (+ test) |
+| Dashboard | Chrome headless via playwright-core, 6 pages, live load | All API calls 200; 0 console errors; capacity text fixed (see next row) |
+| API image | Browser check | `api` 0.2.1 embedded the superseded 8 RPS/pod; rebuilt as 0.2.2; `verify-platform` now checks it |
+| Experiments view | `publish-reports.ps1` | Final summary published next to the Dec 17 baseline |
+| Security scans | Trivy 0.59.1, DB 2026-12-22T07:12Z (newer DB download failed twice) | 0 critical; 53 HIGH unfixed per Python image; frontend 0; npm audit 0 |
+| IaC and manifests | Terraform ×3, kubeconform, helm lint ×3, Checkov, CI contract | Pass; Checkov 32/13 (documented) |
+| Tests | Python / frontend | 83 / 10 passed; frontend build OK |
+| Startup | `start-local.ps1 -Mode hybrid -SkipBuild` | Exit 0; cluster left in hybrid 1..6 |
