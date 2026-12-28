@@ -164,3 +164,7 @@ Details and production requirements are in [docs/security.md](docs/security.md).
   - put authenticated ingress and TLS in front of the platform;
   - refresh vulnerability scanning;
   - run CI on the remote repository.
+
+## License
+
+Released under the [MIT License](LICENSE).
